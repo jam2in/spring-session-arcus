@@ -5,9 +5,7 @@ import lombok.extern.slf4j.Slf4j;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.CollectionAttributes;
 import net.spy.memcached.collection.ElementValueType;
-import org.springframework.session.MapSession;
-import org.springframework.session.Session;
-import org.springframework.session.SessionRepository;
+import org.springframework.session.*;
 import org.springframework.stereotype.Component;
 
 import java.time.Duration;
@@ -22,7 +20,20 @@ import java.util.concurrent.ExecutionException;
 @RequiredArgsConstructor
 public class ArcusSessionRepository implements SessionRepository<ArcusSessionRepository.ArcusSession> {
     final private ArcusClientPool arcusClientPool;
-    static final String SESSION_PREFIX = "session:";
+    static final String DEFAULT_KEY_NAMESPACE = "arcus-session:";
+
+    public void setSaveMode(SaveMode saveMode) {
+        this.saveMode = saveMode;
+    }
+
+    public void setFlushMode(FlushMode flushMode) {
+        this.flushMode = flushMode;
+    }
+
+    private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
+
+    private FlushMode flushMode = FlushMode.ON_SAVE;
+
     @Override
     public ArcusSession createSession() {
         MapSession session = new MapSession();
@@ -41,10 +52,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
     public ArcusSession findById(String id) {
         Map<String, Object> map = null;
         try {
-            map = arcusClientPool.asyncMopGet(SESSION_PREFIX+id,false, false).get();
-        } catch (InterruptedException e) {
-            throw new RuntimeException(e);
-        } catch (ExecutionException e) {
+            map = arcusClientPool.asyncMopGet(DEFAULT_KEY_NAMESPACE +id,false, false).get();
+        } catch (InterruptedException | ExecutionException e) {
             throw new RuntimeException(e);
         }
         if(map == null)
@@ -111,7 +120,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
         }
 
         private String getSessionKey(String id){
-            return ArcusSessionRepository.SESSION_PREFIX + id;
+            return ArcusSessionRepository.DEFAULT_KEY_NAMESPACE + id;
         }
 
         @Override
