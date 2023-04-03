@@ -130,7 +130,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
         @Override
         public String changeSessionId() {
-            return null;
+            return this.cached.changeSessionId();
         }
 
         @Override
