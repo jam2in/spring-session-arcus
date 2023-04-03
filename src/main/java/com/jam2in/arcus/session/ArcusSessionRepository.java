@@ -145,7 +145,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
         @Override
         public void setAttribute(String attributeName, Object attributeValue) {
-
+            cached.setAttribute(attributeName, attributeValue);
+            delta.put(ArcusSessionMapper.ATTRIBUTES_PREFIX+ attributeName, attributeValue);
         }
 
         @Override
