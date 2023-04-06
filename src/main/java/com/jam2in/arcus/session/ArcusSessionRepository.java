@@ -183,7 +183,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
         @Override
         public boolean equals(Object obj) {
-            Session session = (Session) obj;
+            if(!(obj instanceof Session session))return false;
             return session.getId().equals(cached.getId());
         }
 
