@@ -31,7 +31,7 @@ import java.util.stream.Collectors;
 @Configuration
 @Import(SpringHttpSessionConfiguration.class)
 public class ArcusHttpSessionConfiguration<T extends SessionRepository> implements EmbeddedValueResolverAware, ImportAware {
-    private Duration maxInactiveInterval = MapSession.DEFAULT_MAX_INACTIVE_INTERVAL;
+    private Duration maxInactiveInterval = Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS);
     private String namespace = ArcusSessionRepository.DEFAULT_KEY_NAMESPACE;
     private FlushMode flushMode = FlushMode.ON_SAVE;
     private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
@@ -88,7 +88,9 @@ public class ArcusHttpSessionConfiguration<T extends SessionRepository> implemen
 
     @Bean
     protected ArcusClientPool arcusClientPool(@Value("${arcus.host-ports}") String hostPorts, @Value("${arcus.service-code}") String serviceCode) {
-        return ArcusClient.createArcusClientPool(hostPorts, serviceCode,new ConnectionFactoryBuilder(), 10);
+        ArcusClientPool arcusClientPool = ArcusClient.createArcusClientPool(hostPorts, serviceCode, new ConnectionFactoryBuilder(), 10);
+        arcusClientPool.flush("spring");
+        return arcusClientPool;
     }
 
     private StringValueResolver embeddedValueResolver;
