@@ -4,16 +4,14 @@ import com.example.demo.auth.User.UserService;
 import com.example.demo.auth.UserRole.UserRoleService;
 import com.example.demo.auth.dto.LoginDto;
 import com.example.demo.auth.entity.User;
-import com.example.demo.auth.entity.UserRole;
 import com.example.demo.auth.enums.Role;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.session.Session;
 import org.springframework.session.SessionRepository;
 import org.springframework.stereotype.Service;
-
-import java.util.List;
 
 @Service
 @RequiredArgsConstructor

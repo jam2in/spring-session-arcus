@@ -2,26 +2,24 @@ package com.jam2in.arcus.session;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import lombok.extern.slf4j.Slf4j;
-import net.spy.memcached.ArcusClientPool;
-import net.spy.memcached.collection.CollectionAttributes;
-import net.spy.memcached.collection.CollectionResponse;
-import net.spy.memcached.collection.ElementValueType;
-import net.spy.memcached.internal.CollectionFuture;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.session.*;
-import org.springframework.stereotype.Component;
-import org.springframework.util.Assert;
-
 import java.time.Duration;
 import java.time.Instant;
-import java.util.AbstractMap;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
+import lombok.extern.slf4j.Slf4j;
+import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.collection.CollectionAttributes;
+import net.spy.memcached.collection.ElementValueType;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.session.FlushMode;
+import org.springframework.session.MapSession;
+import org.springframework.session.SaveMode;
+import org.springframework.session.Session;
+import org.springframework.session.SessionRepository;
+import org.springframework.stereotype.Component;
+import org.springframework.util.Assert;
 
 @Slf4j
 @Component

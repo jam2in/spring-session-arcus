@@ -1,20 +1,14 @@
 package com.example.demo.auth.entity;
 
-import com.example.demo.CustomAuthorityDeserializer;
 import com.example.demo.auth.enums.Role;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
-import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Getter;
-import lombok.NoArgsConstructor;
-import org.springframework.format.annotation.DateTimeFormat;
-import org.springframework.security.core.GrantedAuthority;
-import org.springframework.security.core.userdetails.UserDetails;
-
-
+import jakarta.persistence.Entity;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.Id;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import java.io.Serializable;
 import java.time.Duration;
 import java.time.Instant;
@@ -22,6 +16,12 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.userdetails.UserDetails;
 
 @Entity
 @Getter
@@ -30,7 +30,7 @@ import java.util.List;
 @NoArgsConstructor
 @Table(name = "users")
 public class User implements UserDetails, Serializable {
-    private static final long serialVersionUID= -1;
+    private static final long serialVersionUID = -1;
     @Id
     @GeneratedValue
     private Long id;
@@ -51,21 +51,21 @@ public class User implements UserDetails, Serializable {
     @Transient
     private Instant lastAccessedTime = Instant.now();
 
-    static public User of(String username, String encodedPassword){
+    static public User of(String username, String encodedPassword) {
         return User.builder()
-                .username(username)
-                .password(encodedPassword)
-                .createdAt(LocalDateTime.now())
-                .lastAccessedAt(LocalDateTime.now())
-                .locked(false)
-                .build();
+            .username(username)
+            .password(encodedPassword)
+            .createdAt(LocalDateTime.now())
+            .lastAccessedAt(LocalDateTime.now())
+            .locked(false)
+            .build();
     }
 
     @Override
     @JsonIgnore
     public Collection<? extends GrantedAuthority> getAuthorities() {
         ArrayList<Role> roles = new ArrayList<>();
-        this.roles.forEach(role->roles.add(role.getRole()));
+        this.roles.forEach(role -> roles.add(role.getRole()));
         return roles;
     }
 
@@ -73,7 +73,7 @@ public class User implements UserDetails, Serializable {
     @JsonIgnore
     public boolean isAccountNonExpired() {
         Duration maxAccessInterval = Duration.ofSeconds(7776000); //90일
-        return Instant.now().getNano() <= lastAccessedAt.getNano()+maxAccessInterval.getNano();
+        return Instant.now().getNano() <= lastAccessedAt.getNano() + maxAccessInterval.getNano();
     }
 
     @Override
@@ -85,7 +85,8 @@ public class User implements UserDetails, Serializable {
     @Override
     @JsonIgnore
     public boolean isCredentialsNonExpired() {
-        return Instant.now().getNano() <= lastAccessedTime.getNano()+maxInactiveInterval.getNano();
+        return Instant.now().getNano()
+            <= lastAccessedTime.getNano() + maxInactiveInterval.getNano();
     }
 
     @Override
