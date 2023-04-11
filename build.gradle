@@ -1,6 +1,6 @@
 plugins {
     id 'java'
-    id 'org.springframework.boot' version '3.0.4'
+    id 'org.springframework.boot' version '3.0.5'
     id 'io.spring.dependency-management' version '1.1.0'
     id 'jacoco'
 }
@@ -11,20 +11,29 @@ sourceCompatibility = '17'
 
 repositories {
     mavenCentral()
+//    mavenLocal()
 }
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web'
     implementation 'org.springframework.session:spring-session-core'
+    implementation 'org.springframework.data:spring-data-jpa'
     implementation 'com.navercorp.arcus:arcus-java-client:1.13.2'
+    // https://mvnrepository.com/artifact/org.hibernate/hibernate-core
+// https://mvnrepository.com/artifact/org.hibernate/hibernate-core
+    implementation 'org.hibernate:hibernate-core:6.2.0.Final'
+// https://mvnrepository.com/artifact/com.fasterxml.jackson.datatype/jackson-datatype-jsr310
+    implementation 'com.fasterxml.jackson.datatype:jackson-datatype-jsr310'
+    implementation('org.mapstruct:mapstruct:1.5.3.Final')
+    implementation 'com.h2database:h2'
     implementation 'org.projectlombok:lombok:1.18.22'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testAnnotationProcessor 'org.projectlombok:lombok:1.18.22'
     annotationProcessor 'org.projectlombok:lombok:1.18.22'
     // https://mvnrepository.com/artifact/org.apache.zookeeper/zookeeper
     implementation group: 'org.apache.zookeeper', name: 'zookeeper', version: '3.5.9'
     testImplementation "org.mockito:mockito-core:3.+"
-
 }
 
 tasks.named('test') {
