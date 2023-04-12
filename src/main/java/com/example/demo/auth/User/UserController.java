@@ -13,4 +13,9 @@ public class UserController {
     public UserDetails getMe(Authentication authentication){
         return (UserDetails) authentication.getDetails();
     }
+
+    @GetMapping("/guest")
+    public UserDetails getMeGuest(Authentication authentication){
+        return (UserDetails) authentication.getDetails();
+    }
 }

@@ -73,20 +73,19 @@ public class User implements UserDetails, Serializable {
     @JsonIgnore
     public boolean isAccountNonExpired() {
         Duration maxAccessInterval = Duration.ofSeconds(7776000); //90일
-        return Instant.now().getNano() <= lastAccessedAt.getNano() + maxAccessInterval.getNano();
+        return true;
     }
 
     @Override
     @JsonIgnore
     public boolean isAccountNonLocked() {
-        return locked;
+        return !locked;
     }
 
     @Override
     @JsonIgnore
     public boolean isCredentialsNonExpired() {
-        return Instant.now().getNano()
-            <= lastAccessedTime.getNano() + maxInactiveInterval.getNano();
+        return true;
     }
 
     @Override

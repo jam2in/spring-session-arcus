@@ -10,6 +10,6 @@ import java.util.Optional;
 
 @Repository
 public interface UserRepository extends JpaRepository<User, Long> {
-    @Query("select user from User user join fetch UserRole where user.username = :username")
+    @Query("select user from User user join fetch user.roles where user.username = :username")
     Optional<User> findByUserName(@Param("username") String username);
 }
