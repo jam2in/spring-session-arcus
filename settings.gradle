@@ -1,0 +1,3 @@
+rootProject.name = 'arcus-session'
+include 'spring-session-data-arcus'
+include 'spring-session-sample'
