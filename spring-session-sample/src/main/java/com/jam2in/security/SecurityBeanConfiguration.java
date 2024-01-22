@@ -11,21 +11,21 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 @Configuration
 public class SecurityBeanConfiguration {
-  @Bean
-  public AuthenticationManager authenticationManager() {
-	return new ArcusSessionAuthenticationManager();
-  }
+	@Bean
+	public AuthenticationManager authenticationManager() {
+		return new ArcusSessionAuthenticationManager();
+	}
 
-  @Bean
-  public PasswordEncoder passwordEncoder() {
-	return new BCryptPasswordEncoder();
-  }
+	@Bean
+	public PasswordEncoder passwordEncoder() {
+		return new BCryptPasswordEncoder();
+	}
 
-  @Bean
-  public ObjectMapper objectMapper() {
-	ObjectMapper objectMapper = new ObjectMapper();
-	objectMapper.registerModule(new JavaTimeModule());
-	objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-	return objectMapper;
-  }
+	@Bean
+	public ObjectMapper objectMapper() {
+		ObjectMapper objectMapper = new ObjectMapper();
+		objectMapper.registerModule(new JavaTimeModule());
+		objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+		return objectMapper;
+	}
 }

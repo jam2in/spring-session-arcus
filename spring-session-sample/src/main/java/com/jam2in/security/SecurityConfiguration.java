@@ -1,5 +1,6 @@
 package com.jam2in.security;
 
+import com.jam2in.session.data.arcus.config.annotation.web.http.EnableArcusHttpSession;
 import com.jam2in.user.Role;
 import com.jam2in.user.UserService;
 import lombok.RequiredArgsConstructor;
@@ -14,6 +15,7 @@ import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 
 @Configuration
 @EnableWebSecurity
+@EnableArcusHttpSession
 @RequiredArgsConstructor
 public class SecurityConfiguration {
   private final UserService userDetailsService;
@@ -30,12 +32,12 @@ public class SecurityConfiguration {
 	  .permitAll();
 	http.headers().frameOptions().disable();
 	http.userDetailsService(userDetailsService);
-
 	authenticateFilter.setRequiresAuthenticationRequestMatcher(
 	  new AntPathRequestMatcher("/auth/login", "POST")
 	);
 	http.addFilterBefore(authenticateFilter, UsernamePasswordAuthenticationFilter.class);
 	http.addFilterBefore(sessionFilter, UsernamePasswordAuthenticationFilter.class);
+	http.sessionManagement().sessionFixation().changeSessionId();
 	return http.build();
   }
 }

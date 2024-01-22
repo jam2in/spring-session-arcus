@@ -1,5 +1,6 @@
-package com.jam2in.session.data.arcus;
+package com.jam2in.session.data.arcus.config.annotation.web.http;
 
+import com.jam2in.session.data.arcus.ArcusSessionRepository;
 import org.springframework.context.annotation.Import;
 import org.springframework.session.FlushMode;
 import org.springframework.session.MapSession;
@@ -13,6 +14,27 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 
+/**
+ * Add this annotation to an {@code @Configuration} class to expose the
+ * {@link SessionRepositoryFilter} as a bean named {@code springSessionRepositoryFilter}
+ * and backed by {@link ArcusSessionRepository}. In order to leverage the annotation, a
+ * single {@link net.spy.memcached.ArcusClient} must be provided. For example:
+ *
+ * <pre class="code">
+ * &#064;Configuration(proxyBeanMethods = false)
+ * &#064;EnableRedisHttpSession
+ * public class ArcusHttpSessionConfig {
+ *
+ *     &#064;Bean
+ *     public LettuceConnectionFactory redisConnectionFactory() {
+ *         return new LettuceConnectionFactory();
+ *     }
+ *
+ * }
+ * </pre>
+ *
+ * More advanced configurations can extend {@link ArcusHttpSessionConfiguration} instead.
+ */
 @Retention(RetentionPolicy.RUNTIME)
 @Target(ElementType.TYPE)
 @Documented
@@ -38,7 +60,7 @@ public @interface EnableArcusHttpSession {
    *
    * @return the unique namespace for keys
    */
-  String namespace() default ArcusSessionRepository.DEFAULT_KEY_NAMESPACE;
+  String namespace() default ArcusSessionRepository.DEFAULT_KEY_PREFIX;
 
   /**
    * Flush mode for the Arcus sessions. The default is {@code ON_SAVE} which only
