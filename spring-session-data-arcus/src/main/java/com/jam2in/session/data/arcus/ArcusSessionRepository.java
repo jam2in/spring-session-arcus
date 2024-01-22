@@ -40,6 +40,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 	private final ObjectMapper objectMapper;
 
+	private final BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper = new ArcusSessionMapper();
+
 	private Duration defaultMaxInactiveInterval = Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS);
 
 	private String keyPrefix = DEFAULT_KEY_PREFIX + ":";
@@ -49,8 +51,6 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
 
 	private SessionIdGenerator sessionIdGenerator = UuidSessionIdGenerator.getInstance();
-
-	private final BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper = new ArcusSessionMapper();
 
 	/**
 	 * Create a new {@link ArcusSessionRepository} instance.
@@ -305,6 +305,11 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 		}
 
 		@Override
+		public Instant getLastAccessedTime() {
+			return this.cached.getLastAccessedTime();
+		}
+
+		@Override
 		public void setLastAccessedTime(Instant lastAccessedTime) {
 			this.cached.setLastAccessedTime(lastAccessedTime);
 			this.delta.put(ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, getLastAccessedTime().toEpochMilli());
@@ -312,8 +317,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 		}
 
 		@Override
-		public Instant getLastAccessedTime() {
-			return this.cached.getLastAccessedTime();
+		public Duration getMaxInactiveInterval() {
+			return this.cached.getMaxInactiveInterval();
 		}
 
 		@Override
@@ -321,11 +326,6 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			this.cached.setMaxInactiveInterval(interval);
 			this.delta.put(ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, (int) getMaxInactiveInterval().getSeconds());
 			flushIfRequired();
-		}
-
-		@Override
-		public Duration getMaxInactiveInterval() {
-			return this.cached.getMaxInactiveInterval();
 		}
 
 		@Override

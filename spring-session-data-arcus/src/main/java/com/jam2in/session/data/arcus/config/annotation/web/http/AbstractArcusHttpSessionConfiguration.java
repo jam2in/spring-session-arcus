@@ -19,7 +19,6 @@ import org.springframework.util.Assert;
 
 import java.time.Duration;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * Base configuration class for Arcus based {@link SessionRepository} implementations.
@@ -28,7 +27,7 @@ import java.util.stream.Collectors;
  */
 @Configuration(proxyBeanMethods = false)
 @Import(SpringHttpSessionConfiguration.class)
-public abstract class AbstractArcusHttpSessionConfiguration <T extends SessionRepository<? extends Session>> implements BeanClassLoaderAware {
+public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRepository<? extends Session>> implements BeanClassLoaderAware {
 
 	private Duration maxInactiveInterval = MapSession.DEFAULT_MAX_INACTIVE_INTERVAL;
 
@@ -42,12 +41,16 @@ public abstract class AbstractArcusHttpSessionConfiguration <T extends SessionRe
 
 	public abstract T sessionRepository(ArcusClientPool arcusClientPool);
 
+	protected Duration getMaxInactiveInterval() {
+		return this.maxInactiveInterval;
+	}
+
 	public void setMaxInactiveInterval(Duration maxInactiveInterval) {
 		this.maxInactiveInterval = maxInactiveInterval;
 	}
 
-	protected Duration getMaxInactiveInterval() {
-		return this.maxInactiveInterval;
+	protected String getArcusPrefix() {
+		return this.prefix;
 	}
 
 	public void setArcusPrefix(String prefix) {
@@ -55,8 +58,8 @@ public abstract class AbstractArcusHttpSessionConfiguration <T extends SessionRe
 		this.prefix = prefix;
 	}
 
-	protected String getArcusPrefix() {
-		return this.prefix;
+	protected FlushMode getFlushMode() {
+		return this.flushMode;
 	}
 
 	public void setFlushMode(FlushMode flushMode) {
@@ -64,17 +67,13 @@ public abstract class AbstractArcusHttpSessionConfiguration <T extends SessionRe
 		this.flushMode = flushMode;
 	}
 
-	protected FlushMode getFlushMode() {
-		return this.flushMode;
+	protected SaveMode getSaveMode() {
+		return this.saveMode;
 	}
 
 	public void setSaveMode(SaveMode saveMode) {
 		Assert.notNull(saveMode, "saveMode must not be null");
 		this.saveMode = saveMode;
-	}
-
-	protected SaveMode getSaveMode() {
-		return this.saveMode;
 	}
 
 	@Autowired(required = false)
