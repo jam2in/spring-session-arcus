@@ -21,3 +21,4 @@ spring:
 arcus:
   host-ports: 127.0.0.1:2181
   service-code: test
+  pool-size: 4

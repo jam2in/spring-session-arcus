@@ -1,5 +1,6 @@
 package com.jam2in.session.data.arcus.config.annotation.web.http;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusSessionRepository;
 import net.spy.memcached.ArcusClient;
 import net.spy.memcached.ArcusClientPool;
@@ -39,10 +40,11 @@ public class ArcusHttpSessionConfiguration extends AbstractArcusHttpSessionConfi
 		return ArcusClient.createArcusClientPool(hostPorts, serviceCode, new ConnectionFactoryBuilder(), poolSize);
 	}
 
+	// TODO: objectMapper가 사용자에 의해 빈으로 등록되지 않았으면 기본 objectMapper를 사용하도록 수정
 	@Bean
 	@Override
-	public ArcusSessionRepository sessionRepository(ArcusClientPool arcusClientPool) {
-		ArcusSessionRepository sessionRepository = new ArcusSessionRepository(arcusClientPool);
+	public ArcusSessionRepository sessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper) {
+		ArcusSessionRepository sessionRepository = new ArcusSessionRepository(arcusClientPool, objectMapper);
 
 		sessionRepository.setDefaultMaxInactiveInterval(getMaxInactiveInterval());
 		if (StringUtils.hasText(getArcusPrefix())) {

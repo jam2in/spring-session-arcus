@@ -1,9 +1,9 @@
 package com.jam2in.session.data.arcus.config.annotation.web.http;
 
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusSessionRepository;
 import net.spy.memcached.ArcusClientPool;
-import org.springframework.beans.factory.BeanClassLoaderAware;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
@@ -27,7 +27,7 @@ import java.util.List;
  */
 @Configuration(proxyBeanMethods = false)
 @Import(SpringHttpSessionConfiguration.class)
-public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRepository<? extends Session>> implements BeanClassLoaderAware {
+public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRepository<? extends Session>> {
 
 	private Duration maxInactiveInterval = MapSession.DEFAULT_MAX_INACTIVE_INTERVAL;
 
@@ -39,7 +39,7 @@ public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRep
 
 	private List<SessionRepositoryCustomizer<T>> sessionRepositoryCustomizers;
 
-	public abstract T sessionRepository(ArcusClientPool arcusClientPool);
+	public abstract T sessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper);
 
 	protected Duration getMaxInactiveInterval() {
 		return this.maxInactiveInterval;
