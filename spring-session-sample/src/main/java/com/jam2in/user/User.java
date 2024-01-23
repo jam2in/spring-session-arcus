@@ -27,69 +27,69 @@ import java.util.List;
 @ToString
 public class User implements UserDetails, Serializable {
 
-  private static final long serialVersionUID = -1;
+	private static final long serialVersionUID = -1;
 
-  @Id
-  @GeneratedValue
-  private Long id;
-  private String password;
-  private String username;
-  private List<Role> roles = new ArrayList<>();
+	@Id
+	@GeneratedValue
+	private Long id;
+	private String password;
+	private String username;
+	private List<Role> roles = new ArrayList<>();
 
-  @JsonFormat(pattern = "yyyy-MM-dd kk:mm:ss")
-  private LocalDateTime createdAt;
+	@JsonFormat(pattern = "yyyy-MM-dd kk:mm:ss")
+	private LocalDateTime createdAt;
 
-  @JsonFormat(pattern = "yyyy-MM-dd kk:mm:ss")
-  private LocalDateTime lastAccessedAt;
+	@JsonFormat(pattern = "yyyy-MM-dd kk:mm:ss")
+	private LocalDateTime lastAccessedAt;
 
-  @Builder
-  public User(Long id, String password, String username, List<Role> roles,
-			  LocalDateTime createdAt, LocalDateTime lastAccessedAt) {
-	this.id = id;
-	this.password = password;
-	this.username = username;
-	this.roles = roles;
-	this.createdAt = createdAt;
-	this.lastAccessedAt = lastAccessedAt;
-  }
+	@Builder
+	public User(Long id, String password, String username, List<Role> roles,
+				LocalDateTime createdAt, LocalDateTime lastAccessedAt) {
+		this.id = id;
+		this.password = password;
+		this.username = username;
+		this.roles = roles;
+		this.createdAt = createdAt;
+		this.lastAccessedAt = lastAccessedAt;
+	}
 
-  public static User of(String username, String encodedPassword, List<Role> roles) {
-	return User.builder()
-	  .username(username)
-	  .password(encodedPassword)
-	  .roles(roles)
-	  .createdAt(LocalDateTime.now())
-	  .lastAccessedAt(LocalDateTime.now())
-	  .build();
-  }
+	public static User of(String username, String encodedPassword, List<Role> roles) {
+		return User.builder()
+				.username(username)
+				.password(encodedPassword)
+				.roles(roles)
+				.createdAt(LocalDateTime.now())
+				.lastAccessedAt(LocalDateTime.now())
+				.build();
+	}
 
-  @Override
-  @JsonIgnore
-  public Collection<? extends GrantedAuthority> getAuthorities() {
-	return this.roles.stream().map(role -> new SimpleGrantedAuthority(role.name())).toList();
-  }
+	@Override
+	@JsonIgnore
+	public Collection<? extends GrantedAuthority> getAuthorities() {
+		return this.roles.stream().map(role -> new SimpleGrantedAuthority(role.name())).toList();
+	}
 
-  @Override
-  @JsonIgnore
-  public boolean isAccountNonExpired() {
-	return true;
-  }
+	@Override
+	@JsonIgnore
+	public boolean isAccountNonExpired() {
+		return true;
+	}
 
-  @Override
-  @JsonIgnore
-  public boolean isAccountNonLocked() {
-	return true;
-  }
+	@Override
+	@JsonIgnore
+	public boolean isAccountNonLocked() {
+		return true;
+	}
 
-  @Override
-  @JsonIgnore
-  public boolean isCredentialsNonExpired() {
-	return true;
-  }
+	@Override
+	@JsonIgnore
+	public boolean isCredentialsNonExpired() {
+		return true;
+	}
 
-  @Override
-  @JsonIgnore
-  public boolean isEnabled() {
-	return true;
-  }
+	@Override
+	@JsonIgnore
+	public boolean isEnabled() {
+		return true;
+	}
 }

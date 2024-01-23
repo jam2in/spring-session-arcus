@@ -14,12 +14,12 @@ import org.springframework.web.bind.annotation.RestController;
 @Slf4j
 public class AuthController {
 
-  private final AuthService authService;
+	private final AuthService authService;
 
-  @PostMapping("/auth/join")
-  public String join(@RequestBody JoinDto joinDto) {
-	log.debug(joinDto.toString());
-	return authService.join(joinDto.getUsername(), joinDto.getPassword(), joinDto.getRoles())
-	  .toString();
-  }
+	@PostMapping("/auth/join")
+	public String join(@RequestBody JoinDto joinDto) {
+		log.debug(joinDto.toString());
+		return authService.join(joinDto.getUsername(), joinDto.getPassword(), joinDto.getRoles())
+				.toString();
+	}
 }

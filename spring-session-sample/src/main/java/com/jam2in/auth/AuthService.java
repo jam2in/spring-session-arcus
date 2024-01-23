@@ -12,10 +12,10 @@ import java.util.List;
 @Service
 @RequiredArgsConstructor
 public class AuthService {
-  private final UserService userService;
-  private final PasswordEncoder passwordEncoder;
+	private final UserService userService;
+	private final PasswordEncoder passwordEncoder;
 
-  public User join(String username, String password, List<Role> roles) {
-	return userService.createUser(username, passwordEncoder.encode(password), roles);
-  }
+	public User join(String username, String password, List<Role> roles) {
+		return userService.createUser(username, passwordEncoder.encode(password), roles);
+	}
 }

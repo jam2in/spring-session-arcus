@@ -21,31 +21,31 @@ import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 @EnableArcusHttpSession
 @RequiredArgsConstructor
 public class SecurityConfiguration {
-  private final UserService userDetailsService;
-  private final ArcusSessionAuthorizeFilter sessionFilter;
-  private final ArcusSessionAuthenticateFilter authenticateFilter;
+	private final UserService userDetailsService;
+	private final ArcusSessionAuthorizeFilter sessionFilter;
+	private final ArcusSessionAuthenticateFilter authenticateFilter;
 
-  @Bean
-  public SecurityFilterChain springSecurity(HttpSecurity http) throws Exception {
-	http.csrf(AbstractHttpConfigurer::disable);
-	http.authorizeHttpRequests(
-			authorizationManagerRequestMatcherRegistry -> authorizationManagerRequestMatcherRegistry
-					.requestMatchers(HttpMethod.GET, "/users/me/admin").hasAuthority(Role.ADMIN.name())
-					.requestMatchers(HttpMethod.GET, "/users/me/guest").hasAuthority(Role.GUEST.name())
-					.anyRequest()
-					.permitAll());
-	http.headers(configurer ->
-			configurer.frameOptions(HeadersConfigurer.FrameOptionsConfig::disable));
-	http.userDetailsService(userDetailsService);
-	authenticateFilter.setRequiresAuthenticationRequestMatcher(
-	  new AntPathRequestMatcher("/auth/login", "POST")
-	);
-	http.addFilterBefore(authenticateFilter, UsernamePasswordAuthenticationFilter.class);
-	http.addFilterBefore(sessionFilter, UsernamePasswordAuthenticationFilter.class);
-	http.sessionManagement(configurer -> configurer.sessionFixation().changeSessionId());
-	http.logout(httpSecurityLogoutConfigurer -> httpSecurityLogoutConfigurer
-			.logoutRequestMatcher(new AntPathRequestMatcher("/auth/logout", "POST"))
-			.logoutSuccessHandler((request, response, authentication) -> response.setStatus(HttpServletResponse.SC_OK)));
-	return http.build();
-  }
+	@Bean
+	public SecurityFilterChain springSecurity(HttpSecurity http) throws Exception {
+		http.csrf(AbstractHttpConfigurer::disable);
+		http.authorizeHttpRequests(
+				authorizationManagerRequestMatcherRegistry -> authorizationManagerRequestMatcherRegistry
+						.requestMatchers(HttpMethod.GET, "/users/me/admin").hasAuthority(Role.ADMIN.name())
+						.requestMatchers(HttpMethod.GET, "/users/me/guest").hasAuthority(Role.GUEST.name())
+						.anyRequest()
+						.permitAll());
+		http.headers(configurer ->
+				configurer.frameOptions(HeadersConfigurer.FrameOptionsConfig::disable));
+		http.userDetailsService(userDetailsService);
+		authenticateFilter.setRequiresAuthenticationRequestMatcher(
+				new AntPathRequestMatcher("/auth/login", "POST")
+		);
+		http.addFilterBefore(authenticateFilter, UsernamePasswordAuthenticationFilter.class);
+		http.addFilterBefore(sessionFilter, UsernamePasswordAuthenticationFilter.class);
+		http.sessionManagement(configurer -> configurer.sessionFixation().changeSessionId());
+		http.logout(httpSecurityLogoutConfigurer -> httpSecurityLogoutConfigurer
+				.logoutRequestMatcher(new AntPathRequestMatcher("/auth/logout", "POST"))
+				.logoutSuccessHandler((request, response, authentication) -> response.setStatus(HttpServletResponse.SC_OK)));
+		return http.build();
+	}
 }

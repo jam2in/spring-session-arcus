@@ -18,20 +18,7 @@ import java.lang.annotation.Target;
  * Add this annotation to an {@code @Configuration} class to expose the
  * {@link org.springframework.session.web.http.SessionRepositoryFilter} as a bean named {@code springSessionRepositoryFilter}
  * and backed by {@link ArcusSessionRepository}. In order to leverage the annotation, a
- * single {@link net.spy.memcached.ArcusClient} must be provided. For example:
- *
- * <pre class="code">
- * &#064;Configuration(proxyBeanMethods = false)
- * &#064;EnableRedisHttpSession
- * public class ArcusHttpSessionConfig {
- *
- *     &#064;Bean
- *     public LettuceConnectionFactory redisConnectionFactory() {
- *         return new LettuceConnectionFactory();
- *     }
- *
- * }
- * </pre>
+ * single {@link net.spy.memcached.ArcusClientPool} must be provided.
  * <p>
  * More advanced configurations can extend {@link ArcusHttpSessionConfiguration} instead.
  */
@@ -60,7 +47,7 @@ public @interface EnableArcusHttpSession {
 	 *
 	 * @return the unique namespace for keys
 	 */
-	String namespace() default ArcusSessionRepository.DEFAULT_KEY_PREFIX;
+	String prefix() default ArcusSessionRepository.DEFAULT_KEY_PREFIX;
 
 	/**
 	 * Flush mode for the Arcus sessions. The default is {@code ON_SAVE} which only

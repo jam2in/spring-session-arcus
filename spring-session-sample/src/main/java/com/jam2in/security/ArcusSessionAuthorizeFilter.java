@@ -19,25 +19,25 @@ import java.io.IOException;
 @RequiredArgsConstructor
 public class ArcusSessionAuthorizeFilter extends OncePerRequestFilter {
 
-  public Authentication attemptAuthentication(HttpServletRequest request)
-	throws AuthenticationException {
-	HttpSession session = request.getSession(false);
-	if (session == null) {
-	  return null;
+	public Authentication attemptAuthentication(HttpServletRequest request)
+			throws AuthenticationException {
+		HttpSession session = request.getSession(false);
+		if (session == null) {
+			return null;
+		}
+		User principal = (User) session.getAttribute("principal");
+		if (principal == null) {
+			return null;
+		}
+		return new SessionAuthenticationToken(principal, principal.getAuthorities());
 	}
-	User principal = (User) session.getAttribute("principal");
-	if (principal == null) {
-	  return null;
-	}
-	return new SessionAuthenticationToken(principal, principal.getAuthorities());
-  }
 
 
-  @Override
-  protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
-								  FilterChain filterChain) throws ServletException, IOException {
-	Authentication authentication = attemptAuthentication(request);
-	SecurityContextHolder.getContext().setAuthentication(authentication);
-	filterChain.doFilter(request, response);
-  }
+	@Override
+	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response,
+									FilterChain filterChain) throws ServletException, IOException {
+		Authentication authentication = attemptAuthentication(request);
+		SecurityContextHolder.getContext().setAuthentication(authentication);
+		filterChain.doFilter(request, response);
+	}
 }

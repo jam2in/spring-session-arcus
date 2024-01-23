@@ -14,8 +14,8 @@ import java.util.List;
 @NoArgsConstructor(force = true)
 @Getter
 public class JoinDto {
-  private String username;
-  private String password;
-  @NonNull
-  private List<Role> roles;
+	private String username;
+	private String password;
+	@NonNull
+	private List<Role> roles;
 }

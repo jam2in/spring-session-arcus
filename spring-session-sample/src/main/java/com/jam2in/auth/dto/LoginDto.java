@@ -11,8 +11,8 @@ import lombok.ToString;
 @Getter
 @NoArgsConstructor(force = true)
 public class LoginDto {
-  @NonNull
-  private String username;
-  @NonNull
-  private String password;
+	@NonNull
+	private String username;
+	@NonNull
+	private String password;
 }

@@ -8,25 +8,25 @@ import org.springframework.security.core.userdetails.UserDetails;
 import java.util.Collection;
 
 public class SessionAuthenticationToken extends AbstractAuthenticationToken implements
-  Authentication {
+		Authentication {
 
-  public SessionAuthenticationToken(UserDetails details,
-									Collection<? extends GrantedAuthority> authorities) {
-	super(authorities);
-	if (details == null) {
-	  return;
+	public SessionAuthenticationToken(UserDetails details,
+									  Collection<? extends GrantedAuthority> authorities) {
+		super(authorities);
+		if (details == null) {
+			return;
+		}
+		setAuthenticated(true);
+		setDetails(details);
 	}
-	setAuthenticated(true);
-	setDetails(details);
-  }
 
-  @Override
-  public Object getCredentials() {
-	return null;
-  }
+	@Override
+	public Object getCredentials() {
+		return null;
+	}
 
-  @Override
-  public Object getPrincipal() {
-	return getDetails();
-  }
+	@Override
+	public Object getPrincipal() {
+		return getDetails();
+	}
 }

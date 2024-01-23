@@ -11,27 +11,27 @@ import java.io.Serializable;
 @Getter
 @AllArgsConstructor
 public enum Role implements GrantedAuthority, Serializable {
-  USER, ADMIN, GUEST;
+	USER, ADMIN, GUEST;
 
-  private static final long serialVersionUID = 1;
+	private static final long serialVersionUID = 1;
 
-  @JsonCreator
-  public static Role from(String value) {
-	for (Role role : Role.values()) {
-	  if (role.getValue().equals(value.toUpperCase())) {
-		return role;
-	  }
+	@JsonCreator
+	public static Role from(String value) {
+		for (Role role : Role.values()) {
+			if (role.getValue().equals(value.toUpperCase())) {
+				return role;
+			}
+		}
+		return null;
 	}
-	return null;
-  }
 
-  @Override
-  public String getAuthority() {
-	return this.name();
-  }
+	@Override
+	public String getAuthority() {
+		return this.name();
+	}
 
-  @JsonValue
-  public String getValue() {
-	return name();
-  }
+	@JsonValue
+	public String getValue() {
+		return name();
+	}
 }

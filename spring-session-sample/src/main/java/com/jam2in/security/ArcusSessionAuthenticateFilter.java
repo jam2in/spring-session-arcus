@@ -23,71 +23,71 @@ import java.io.IOException;
 
 @Component
 public class ArcusSessionAuthenticateFilter extends UsernamePasswordAuthenticationFilter {
-  private final UserDetailsService userDetailsService;
-  private final ObjectMapper objectMapper;
-  private final PasswordEncoder passwordEncoder;
+	private final UserDetailsService userDetailsService;
+	private final ObjectMapper objectMapper;
+	private final PasswordEncoder passwordEncoder;
 
-  @Autowired
-  public ArcusSessionAuthenticateFilter(AuthenticationManager authenticationManager,
-										UserDetailsService userDetailsService,
-										ObjectMapper objectMapper,
-										PasswordEncoder passwordEncoder) {
-	super(authenticationManager);
-	this.userDetailsService = userDetailsService;
-	this.objectMapper = objectMapper;
-	this.passwordEncoder = passwordEncoder;
-  }
-
-  @Override
-  public Authentication attemptAuthentication(HttpServletRequest request,
-											  HttpServletResponse response)
-	throws AuthenticationException {
-	Authentication authentication = null;
-	try {
-	  LoginDto loginDto = objectMapper.readValue(request.getInputStream(), LoginDto.class);
-	  UserDetails userDetails =
-		login(loginDto, userDetailsService.loadUserByUsername(loginDto.getUsername()));
-	  authentication = new SessionAuthenticationToken(userDetails, userDetails.getAuthorities());
-	} catch (IOException e) {
-	  throw new InternalAuthenticationServiceException(e.getMessage(), e);
+	@Autowired
+	public ArcusSessionAuthenticateFilter(AuthenticationManager authenticationManager,
+										  UserDetailsService userDetailsService,
+										  ObjectMapper objectMapper,
+										  PasswordEncoder passwordEncoder) {
+		super(authenticationManager);
+		this.userDetailsService = userDetailsService;
+		this.objectMapper = objectMapper;
+		this.passwordEncoder = passwordEncoder;
 	}
-	return this.getAuthenticationManager().authenticate(authentication);
-  }
 
-  public UserDetails login(LoginDto loginDto, UserDetails userDetails) {
-	if (isIncorrectPassword(loginDto.getPassword(), userDetails.getPassword())) {
-	  throw new IllegalArgumentException("wrong password");
+	@Override
+	public Authentication attemptAuthentication(HttpServletRequest request,
+												HttpServletResponse response)
+			throws AuthenticationException {
+		Authentication authentication = null;
+		try {
+			LoginDto loginDto = objectMapper.readValue(request.getInputStream(), LoginDto.class);
+			UserDetails userDetails =
+					login(loginDto, userDetailsService.loadUserByUsername(loginDto.getUsername()));
+			authentication = new SessionAuthenticationToken(userDetails, userDetails.getAuthorities());
+		} catch (IOException e) {
+			throw new InternalAuthenticationServiceException(e.getMessage(), e);
+		}
+		return this.getAuthenticationManager().authenticate(authentication);
 	}
-	return userDetails;
-  }
 
-  private boolean isIncorrectPassword(String inputPassword, String encodedPassword) {
-	return !passwordEncoder.matches(inputPassword, encodedPassword);
-  }
-
-  @Override
-  protected void successfulAuthentication(HttpServletRequest request,
-										  HttpServletResponse response,
-										  FilterChain chain,
-										  Authentication authResult) {
-	request.getSession().setAttribute("principal", authResult.getDetails());
-	try {
-	  response.getWriter().write(
-		"login success");
-	  response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-	} catch (Exception e) {
-	  logger.error(e.getMessage(), e);
+	public UserDetails login(LoginDto loginDto, UserDetails userDetails) {
+		if (isIncorrectPassword(loginDto.getPassword(), userDetails.getPassword())) {
+			throw new IllegalArgumentException("wrong password");
+		}
+		return userDetails;
 	}
-  }
 
-  @Override
-  protected void unsuccessfulAuthentication(HttpServletRequest request,
+	private boolean isIncorrectPassword(String inputPassword, String encodedPassword) {
+		return !passwordEncoder.matches(inputPassword, encodedPassword);
+	}
+
+	@Override
+	protected void successfulAuthentication(HttpServletRequest request,
 											HttpServletResponse response,
-											AuthenticationException failed) throws IOException {
-	response.setStatus(HttpStatus.UNAUTHORIZED.value());
-	response.setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
-	response.getWriter().write("login failed");
-	response.getWriter().flush();
-	response.getWriter().close();
-  }
+											FilterChain chain,
+											Authentication authResult) {
+		request.getSession().setAttribute("principal", authResult.getDetails());
+		try {
+			response.getWriter().write(
+					"login success");
+			response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+		} catch (Exception e) {
+			logger.error(e.getMessage(), e);
+		}
+	}
+
+	@Override
+	protected void unsuccessfulAuthentication(HttpServletRequest request,
+											  HttpServletResponse response,
+											  AuthenticationException failed) throws IOException {
+		response.setStatus(HttpStatus.UNAUTHORIZED.value());
+		response.setHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE);
+		response.getWriter().write("login failed");
+		response.getWriter().flush();
+		response.getWriter().close();
+	}
 }
