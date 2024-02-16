@@ -73,9 +73,9 @@ public class ArcusHttpSessionConfiguration extends AbstractArcusHttpSessionConfi
 		}
 		setMaxInactiveInterval(
 				Duration.ofSeconds(attributes.<Integer>getNumber("maxInactiveIntervalInSeconds")));
-		String redisNamespaceValue = attributes.getString("namespace");
-		if (StringUtils.hasText(redisNamespaceValue)) {
-			setArcusPrefix(this.embeddedValueResolver.resolveStringValue(redisNamespaceValue));
+		String arcusPrefixValue = attributes.getString("prefix");
+		if (StringUtils.hasText(arcusPrefixValue)) {
+			setArcusPrefix(this.embeddedValueResolver.resolveStringValue(arcusPrefixValue));
 		}
 		setFlushMode(attributes.getEnum("flushMode"));
 		setSaveMode(attributes.getEnum("saveMode"));

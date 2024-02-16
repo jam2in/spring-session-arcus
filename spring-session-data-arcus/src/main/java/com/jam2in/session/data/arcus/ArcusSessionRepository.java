@@ -37,7 +37,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 	private final ArcusClientPool arcusClientPool;
 
-	private final ArcusSessionSeralizer arcusSessionSeralizer;
+	private final ArcusSessionSerializer arcusSessionSerializer;
 
 	private final BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper = new ArcusSessionMapper();
 
@@ -60,10 +60,10 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	public ArcusSessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper) {
 		Assert.notNull(arcusClientPool, "arcusClientPool cannot be null");
 		this.arcusClientPool = arcusClientPool;
-		if(objectMapper == null) {
+		if (objectMapper == null) {
 			objectMapper = new ObjectMapper();
 		}
-		this.arcusSessionSeralizer = new ArcusSessionSeralizer(objectMapper);
+		this.arcusSessionSerializer = new ArcusSessionSerializer(objectMapper);
 	}
 
 	/**
@@ -161,7 +161,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			return null;
 		}
 
-		MapSession session = arcusSessionMapper.apply(sessionId, arcusSessionSeralizer.deserializeMap(entries));
+		MapSession session = arcusSessionMapper.apply(sessionId, arcusSessionSerializer.deserializeMap(entries));
 		if (session == null || session.isExpired()) {
 			deleteById(sessionId);
 			return null;
@@ -176,7 +176,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 		OperationFuture<Boolean> future = this.arcusClientPool.delete(key);
 		try {
 			Boolean b = future.get();
-			if(Boolean.FALSE.equals(b)) {
+			if (Boolean.FALSE.equals(b)) {
 				throw new RuntimeException("Failed to delete session: " + sessionId);
 			}
 		} catch (Exception e) {
@@ -209,7 +209,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	}
 
 	/**
-	 * An internal {@link org.springframework.session.Session} implementation used by this {@link org.springframework.session.SessionRepository}.
+	 * An internal {@link org.springframework.session.Session} implementation
+	 * used by this {@link org.springframework.session.SessionRepository}.
 	 */
 	final class ArcusSession implements Session {
 
@@ -327,7 +328,6 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			}
 		}
 
-		// TODO: 적합한 예외 처리 방식을 모색해야 한다.
 		private void saveChangeSessionId() {
 			if (hasChangedSessionId()) {
 				if (!this.isNew) {
@@ -338,21 +338,24 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 					// set new session id to original session
 					CollectionAttributes collectionAttributes = new CollectionAttributes();
-					collectionAttributes.setExpireTime((int) defaultMaxInactiveInterval.getSeconds());
+					int expireTime = (int) (Instant.ofEpochMilli(getLastAccessedTime().toEpochMilli())
+							.plusSeconds(getMaxInactiveInterval().getSeconds()).toEpochMilli() / 1000);
+					collectionAttributes.setExpireTime(expireTime);
 					saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
 				}
 				this.originalSessionId = getId();
 			}
 		}
 
-		private void saveChangedSession(String sessionIdKey, Map<String, Object> originalSession, CollectionAttributes collectionAttributes) {
+		private void saveChangedSession(String sessionIdKey, Map<String, Object> originalSession,
+										CollectionAttributes collectionAttributes) {
 			CollectionFuture<Map<Integer, CollectionOperationStatus>> insertFuture = ArcusSessionRepository.this
 					.arcusClientPool.asyncMopPipedInsertBulk(sessionIdKey, originalSession, collectionAttributes);
 
 			try {
 				Map<Integer, CollectionOperationStatus> map = insertFuture.get();
-				if(!map.isEmpty()) {
-					throw new RuntimeException("Failed to change session id from " + this.originalSessionId + " to " + getId());
+				if (!map.isEmpty()) {
+					throw new RuntimeException("Failed to change session id because insertion failed");
 				}
 			} catch (Exception e) {
 				insertFuture.cancel(true);
@@ -377,7 +380,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 				}
 				throw new RuntimeException(e);
 			}
-			if(originalSession == null) {
+			if (originalSession == null) {
 				throw new RuntimeException("no session data from session id: " + this.originalSessionId);
 			}
 			return originalSession;
@@ -391,8 +394,10 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			ArcusSession session = findById(getId());
 
 			CollectionAttributes collectionAttributes = new CollectionAttributes();
-			collectionAttributes.setExpireTime((int) defaultMaxInactiveInterval.getSeconds());
-			Map<String, Object> deltaMap = arcusSessionSeralizer.serializeMap(this.delta);
+			int expireTime = (int) (Instant.ofEpochMilli(getLastAccessedTime().toEpochMilli())
+					.plusSeconds(getMaxInactiveInterval().getSeconds()).toEpochMilli() / 1000);
+			collectionAttributes.setExpireTime(expireTime);
+			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			if (session == null) {
 				// if there's no session yet, create new session
