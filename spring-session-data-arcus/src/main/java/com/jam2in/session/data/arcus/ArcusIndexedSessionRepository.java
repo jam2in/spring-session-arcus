@@ -34,6 +34,8 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	private final ArcusSessionSerializer arcusSessionSerializer;
 
+	private final ArcusSessionExpirationPolicy expirationPolicy;
+
 	/**
 	 * The prefix for every key used by Spring Session in Arcus.
 	 * Does not contain colon (":") at the end. It will be added when getting the session key
@@ -69,6 +71,8 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			objectMapper = new ObjectMapper();
 		}
 		this.arcusSessionSerializer = new ArcusSessionSerializer(objectMapper);
+		this.expirationPolicy = new ArcusSessionExpirationPolicy(arcusClientPool,
+				this::getExpirationsKey, this::getSessionKey, this::handleExpired);
 	}
 
 	/**
@@ -158,8 +162,11 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		publishEvent(new SessionDeletedEvent(this, session));
 	}
 
-	private void handleExpired(ArcusSession session) {
-		publishEvent(new SessionExpiredEvent(this, session));
+	void handleExpired(String sessionId) {
+		ArcusSession session = findById(sessionId);
+		if (session != null) {
+			publishEvent(new SessionExpiredEvent(this, session));
+		}
 	}
 
 	private void publishEvent(ApplicationEvent event) {
@@ -186,8 +193,13 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		return this.prefix + "_sessions:" + sessionId;
 	}
 
+	String getExpirationsKey(long expiration) {
+		return this.prefix + "_expirations:" + expiration;
+	}
+
 	/**
 	 * Gets the Set key for the session index by prefixing it appropriately.
+	 *
 	 * @param principalName the principal name
 	 * @return the Set key for the session index by prefixing it appropriately.
 	 */
