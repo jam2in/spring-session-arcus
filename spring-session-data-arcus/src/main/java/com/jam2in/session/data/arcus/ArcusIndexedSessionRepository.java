@@ -2,21 +2,38 @@ package com.jam2in.session.data.arcus;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.collection.CollectionAttributes;
+import net.spy.memcached.collection.CollectionOverflowAction;
+import net.spy.memcached.internal.CollectionFuture;
+import net.spy.memcached.internal.OperationFuture;
+import net.spy.memcached.ops.CollectionOperationStatus;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.session.*;
+import org.springframework.session.DelegatingIndexResolver;
+import org.springframework.session.FindByIndexNameSessionRepository;
+import org.springframework.session.FlushMode;
+import org.springframework.session.IndexResolver;
+import org.springframework.session.MapSession;
+import org.springframework.session.PrincipalNameIndexResolver;
+import org.springframework.session.SaveMode;
+import org.springframework.session.Session;
+import org.springframework.session.SessionIdGenerator;
+import org.springframework.session.UuidSessionIdGenerator;
 import org.springframework.session.events.SessionCreatedEvent;
 import org.springframework.session.events.SessionDeletedEvent;
 import org.springframework.session.events.SessionExpiredEvent;
 import org.springframework.util.Assert;
+import org.springframework.util.CollectionUtils;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.function.BiFunction;
 
 public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepository<ArcusIndexedSessionRepository.ArcusSession> {
@@ -24,6 +41,8 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	private static final Log logger = LogFactory.getLog(ArcusIndexedSessionRepository.class);
 
 	private static final String SPRING_SECURITY_CONTEXT = "SPRING_SECURITY_CONTEXT";
+
+	private static final Long PRINCIPAL_SET_SIZE = 4000L;
 
 	/**
 	 * The default prefix for each key used by the sessions.
@@ -151,7 +170,12 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	@Override
 	public ArcusSession createSession() {
-		return null;
+		MapSession cached = new MapSession(this.sessionIdGenerator);
+		cached.setMaxInactiveInterval(this.defaultMaxInactiveInterval);
+		ArcusSession session = new ArcusSession(cached, true);
+		session.flushImmediateIfNecessary();
+		handleCreated(session);
+		return session;
 	}
 
 	private void handleCreated(ArcusSession session) {
@@ -228,6 +252,15 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		this.sessionIdGenerator = sessionIdGenerator;
 	}
 
+	private void removeSessionIdFromIndex(String principalArcusKey, String sessionId) {
+		CollectionFuture<Boolean> future = this.arcusClientPool.asyncSopDelete(principalArcusKey, sessionId, false);
+
+		Boolean succeed = getFromFuture(future);
+		if (succeed.equals(false)) {
+			throw new ArcusSystemException("Failed to delete session id from principal index");
+		}
+	}
+
 	/**
 	 * An internal {@link org.springframework.session.Session} implementation
 	 * used by this {@link org.springframework.session.SessionRepository}.
@@ -243,6 +276,8 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		private String originalPrincipalName;
 
 		private String originalSessionId;
+
+		private Instant originalLastAccessTime;
 
 		ArcusSession(MapSession cached, boolean isNew) {
 			this.cached = cached;
@@ -350,9 +385,153 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		}
 
 		private void saveChangeSessionId() {
+			if (!hasChangedSessionId()) {
+				return;
+			}
+
+			if (!this.isNew) {
+				String originalSessionIdKey = getSessionKey(this.originalSessionId);
+				String sessionIdKey = getSessionKey(getId());
+
+				Map<String, Object> originalSession = getOriginalSession(originalSessionIdKey);
+
+				// save changed session and remove original session
+				CollectionAttributes collectionAttributes = new CollectionAttributes();
+				collectionAttributes.setExpireTime((int) defaultMaxInactiveInterval.plusMinutes(5).getSeconds());
+				collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
+				saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
+				removeOriginSession(originalSessionIdKey);
+
+				// save new index and remove old index
+				if (this.originalPrincipalName != null) {
+					String originalPrincipalArcusKey = getPrincipalKey(this.originalPrincipalName);
+					addSessionIdToIndex(originalPrincipalArcusKey, getId());
+					removeSessionIdFromIndex(originalPrincipalArcusKey, this.originalSessionId);
+				}
+			}
+			this.originalSessionId = getId();
+		}
+
+		private boolean hasChangedSessionId() {
+			return !getId().equals(this.originalSessionId);
+		}
+
+		private Map<String, Object> getOriginalSession(String originalSessionIdKey) {
+			CollectionFuture<Map<String, Object>> future = ArcusIndexedSessionRepository.this
+					.arcusClientPool.asyncMopGet(originalSessionIdKey, false, false);
+
+			Map<String, Object> originalSession = getFromFuture(future);
+			if (originalSession == null) {
+				throw new ArcusSystemException("no session data from session id: " + this.originalSessionId);
+			}
+
+			return originalSession;
+		}
+
+		private void saveChangedSession(String sessionIdKey, Map<String, Object> originalSession,
+										CollectionAttributes collectionAttributes) {
+			CollectionFuture<Map<Integer, CollectionOperationStatus>> insertFuture = ArcusIndexedSessionRepository.this
+					.arcusClientPool.asyncMopPipedInsertBulk(sessionIdKey, originalSession, collectionAttributes);
+
+			Map<Integer, CollectionOperationStatus> map = getFromFuture(insertFuture);
+			if (!map.isEmpty()) {
+				throw new ArcusSystemException("Failed to change session id from " + this.originalSessionId
+						+ " to " + getId() + ": " + map.values());
+			}
+		}
+
+		private void removeOriginSession(String originalSessionIdKey) {
+			OperationFuture<Boolean> future = ArcusIndexedSessionRepository.this.arcusClientPool.delete(originalSessionIdKey);
+
+			Boolean succeed = getFromFuture(future);
+			if (Boolean.FALSE.equals(succeed)) {
+				throw new ArcusSystemException("Failed to remove original session: " + originalSessionIdKey);
+			}
 		}
 
 		private void saveDelta() {
+			if (this.delta.isEmpty()) {
+				return;
+			}
+			String sessionId = getId();
+			CollectionAttributes collectionAttributes = new CollectionAttributes();
+			collectionAttributes.setExpireTime((int) getMaxInactiveInterval().plusMinutes(5).getSeconds());
+			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
+			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
+
+			String key = getSessionKey(sessionId);
+			if (this.isNew) {
+				// if there's no session yet, create new session
+				CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
+						arcusClientPool.asyncMopPipedInsertBulk(key, deltaMap, collectionAttributes);
+
+				Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
+				if (!CollectionUtils.isEmpty(map)) {
+					throw new ArcusSystemException("Failed to save session data: " + map.values());
+				}
+			} else {
+				// update original session
+				CollectionFuture<Map<Integer, CollectionOperationStatus>> updateFuture =
+						ArcusIndexedSessionRepository.this.arcusClientPool.asyncMopPipedUpdateBulk(key, deltaMap);
+				CollectionFuture<Boolean> setAttrFuture = ArcusIndexedSessionRepository.this.arcusClientPool
+						.asyncSetAttr(key, collectionAttributes);
+
+				Map<Integer, CollectionOperationStatus> map = getFromFuture(updateFuture);
+				if (!CollectionUtils.isEmpty(map)) {
+					throw new ArcusSystemException("Failed to update session data: " + map.values());
+				}
+
+				Boolean succeed = getFromFuture(setAttrFuture);
+				if (Boolean.FALSE.equals(succeed)) {
+					throw new ArcusSystemException("Failed to update session attribute");
+				}
+			}
+
+			String principalSessionKey = getSessionAttrNameKey(
+					FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME);
+			String securityPrincipalSessionKey = getSessionAttrNameKey(SPRING_SECURITY_CONTEXT);
+			if (this.delta.containsKey(principalSessionKey) || this.delta.containsKey(securityPrincipalSessionKey)) {
+				if (this.originalPrincipalName != null) {
+					String originalPrincipalArcusKey = getPrincipalKey(this.originalPrincipalName);
+					removeSessionIdFromIndex(originalPrincipalArcusKey, sessionId);
+				}
+				Map<String, String> indexes = ArcusIndexedSessionRepository.this.indexResolver.resolveIndexesFor(this);
+				String principal = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
+				this.originalPrincipalName = principal;
+				if (principal != null) {
+					String principalArcusKey = getPrincipalKey(principal);
+					addSessionIdToIndex(principalArcusKey, sessionId);
+				}
+			}
+
+			this.delta.clear();
+			Long originalExpiration = (this.originalLastAccessTime != null)
+					? this.originalLastAccessTime.plus(getMaxInactiveInterval()).toEpochMilli() : null;
+			ArcusIndexedSessionRepository.this.expirationPolicy.onExpirationUpdated(originalExpiration, this);
+		}
+
+		private void addSessionIdToIndex(String principalArcusKey, String sessionId) {
+			// TODO: default collection size should be larger
+			CollectionFuture<Boolean> future = ArcusIndexedSessionRepository.this.arcusClientPool
+					.asyncSopInsert(principalArcusKey, sessionId,
+							new CollectionAttributes(0, PRINCIPAL_SET_SIZE, CollectionOverflowAction.error));
+
+			Boolean succeed = getFromFuture(future);
+			if (succeed.equals(false)) {
+				throw new ArcusSystemException("Failed to add session id to principal index");
+			}
+		}
+	}
+
+	static <T> T getFromFuture(Future<T> future) {
+		try {
+			return future.get();
+		} catch (ExecutionException | InterruptedException e) {
+			future.cancel(true);
+			if (e instanceof InterruptedException) {
+				Thread.currentThread().interrupt();
+			}
+			throw new ArcusSystemException(e);
 		}
 	}
 
