@@ -16,6 +16,7 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.FlushMode;
 import org.springframework.session.MapSession;
 import org.springframework.session.SaveMode;
@@ -24,8 +25,10 @@ import org.springframework.session.events.AbstractSessionEvent;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -292,6 +295,136 @@ class ArcusIndexedSessionRepositoryTests {
 		assertThat(session.getAttributeNames()).containsOnly(attrName);
 		session.removeAttribute(attrName);
 		assertThat(session.getAttributeNames()).isEmpty();
+	}
+
+	@Test
+	void getSessionNotFound() {
+		String id = "abc";
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map()), 0));
+
+		assertThat(this.arcusRepository.findById(id)).isNull();
+	}
+
+	@Test
+	void getSessionFound() throws JsonProcessingException {
+		String attribute1 = "attribute1";
+		String attribute2 = "attribute2";
+		MapSession expected = new MapSession();
+		expected.setLastAccessedTime(Instant.now().minusSeconds(60));
+		expected.setAttribute(attribute1, "test");
+		expected.setAttribute(attribute2, null);
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
+						map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attribute1),
+								arcusSessionSerializer.toJson(expected.getAttribute(attribute1)),
+								ArcusIndexedSessionRepository.getSessionAttrNameKey(attribute2),
+								arcusSessionSerializer.toJson(expected.getAttribute(attribute2)),
+								ArcusSessionMapper.CREATION_TIME_KEY,
+								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
+								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+								arcusSessionSerializer.toJson((int) expected.getMaxInactiveInterval().getSeconds()),
+								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+								arcusSessionSerializer.toJson(expected.getLastAccessedTime().toEpochMilli()))), 0);
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
+
+		ArcusSession session = this.arcusRepository.findById(expected.getId());
+		assertThat(session.getId()).isEqualTo(expected.getId());
+		assertThat(session.getAttributeNames()).isEqualTo(expected.getAttributeNames());
+		assertThat(session.<String>getAttribute(attribute1)).isEqualTo(expected.getAttribute(attribute1));
+		assertThat(session.<String>getAttribute(attribute2)).isEqualTo(expected.getAttribute(attribute2));
+		assertThat(session.getCreationTime().truncatedTo(ChronoUnit.MILLIS))
+				.isEqualTo(expected.getCreationTime().truncatedTo(ChronoUnit.MILLIS));
+		assertThat(session.getMaxInactiveInterval()).isEqualTo(expected.getMaxInactiveInterval());
+		assertThat(session.getLastAccessedTime().truncatedTo(ChronoUnit.MILLIS))
+				.isEqualTo(expected.getLastAccessedTime().truncatedTo(ChronoUnit.MILLIS));
+	}
+
+	@Test
+	void getSessionExpired() throws JsonProcessingException {
+		String expiredId = "expired-id";
+		Map<String, Object> map = map(ArcusSessionMapper.CREATION_TIME_KEY,
+				arcusSessionSerializer.toJson(Instant.EPOCH.toEpochMilli()),
+				ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+				arcusSessionSerializer.toJson(1), ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+				arcusSessionSerializer.toJson(Instant.now().minus(5, ChronoUnit.MINUTES).toEpochMilli()));
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map), 0));
+
+		assertThat(this.arcusRepository.findById(expiredId)).isNull();
+	}
+
+	@Test
+	void findByPrincipalNameExpired() {
+		String sessionId = "expired-id";
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
+		given(this.arcusClientPool.asyncMopGet(eq(getKey(sessionId)), eq(false), eq(false))).willReturn(getFuture);
+		given(this.arcusClientPool.asyncSopGet(anyString(), eq(0), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(Set.of(sessionId)), 0));
+		given(this.arcusClientPool.asyncSopDelete(anyString(), anyString(), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		assertThat(this.arcusRepository
+				.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "principal"))
+				.isEmpty();
+	}
+
+	@Test
+	void findByPrincipalName() throws JsonProcessingException {
+		Instant lastAccessed = Instant.now().minusMillis(10);
+		Instant createdTime = lastAccessed.minusMillis(10);
+		Duration maxInactive = Duration.ofHours(1);
+		String sessionId = "some-id";
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
+						map(ArcusSessionMapper.CREATION_TIME_KEY,
+								arcusSessionSerializer.toJson(createdTime.toEpochMilli()),
+								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+								arcusSessionSerializer.toJson((int) maxInactive.getSeconds()),
+								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+								arcusSessionSerializer.toJson(lastAccessed.toEpochMilli()))), 0);
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
+		given(this.arcusClientPool.asyncSopGet(anyString(), eq(0), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(Set.of(sessionId)), 0));
+
+		Map<String, ArcusSession> sessionIdToSessions = this.arcusRepository
+				.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "principal");
+
+		assertThat(sessionIdToSessions).hasSize(1);
+		ArcusSession session = sessionIdToSessions.get(sessionId);
+		assertThat(session).isNotNull();
+		assertThat(session.getId()).isEqualTo(sessionId);
+		assertThat(session.getLastAccessedTime().truncatedTo(ChronoUnit.MILLIS))
+				.isEqualTo(lastAccessed.truncatedTo(ChronoUnit.MILLIS));
+		assertThat(session.getMaxInactiveInterval()).isEqualTo(maxInactive);
+		assertThat(session.getCreationTime().truncatedTo(ChronoUnit.MILLIS))
+				.isEqualTo(createdTime.truncatedTo(ChronoUnit.MILLIS));
+	}
+
+	@Test
+	void findMultipleSessionsByPrincipalName() throws JsonProcessingException {
+		Instant lastAccessed = Instant.now().minusMillis(10);
+		Instant createdTime = lastAccessed.minusMillis(10);
+		Duration maxInactive = Duration.ofHours(1);
+		Set<Object> sessionIds = Set.of("session1", "session2", "session3");
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
+						map(ArcusSessionMapper.CREATION_TIME_KEY,
+								arcusSessionSerializer.toJson(createdTime.toEpochMilli()),
+								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+								arcusSessionSerializer.toJson((int) maxInactive.getSeconds()),
+								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+								arcusSessionSerializer.toJson(lastAccessed.toEpochMilli()))), 0);
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
+		given(this.arcusClientPool.asyncSopGet(anyString(), eq(0), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(sessionIds), 0));
+
+		Map<String, ArcusSession> sessionIdToSessions = this.arcusRepository
+				.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "principal");
+
+		verify(this.arcusClientPool, times(sessionIds.size())).asyncMopGet(anyString(), eq(false), eq(false));
+		assertThat(sessionIdToSessions).hasSize(3);
 	}
 
 	@Test
@@ -634,6 +767,40 @@ class ArcusIndexedSessionRepositoryTests {
 	void setSessionIdGeneratorWhenNullThenThrowsException() {
 		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setSessionIdGenerator(null))
 				.withMessage("sessionIdGenerator cannot be null");
+	}
+
+	@Test
+	void findByIdWhenChangeSessionIdThenUsesSessionIdGenerator() throws JsonProcessingException {
+		this.arcusRepository.setSessionIdGenerator(() -> "test");
+		String attribute1 = "attribute1";
+		String attribute2 = "attribute2";
+		MapSession expected = new MapSession("original");
+		expected.setLastAccessedTime(Instant.now().minusSeconds(60));
+		expected.setAttribute(attribute1, "test");
+		expected.setAttribute(attribute2, null);
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
+						map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attribute1),
+								arcusSessionSerializer.toJson(expected.getAttribute(attribute1)),
+								ArcusIndexedSessionRepository.getSessionAttrNameKey(attribute2),
+								arcusSessionSerializer.toJson(expected.getAttribute(attribute2)),
+								ArcusSessionMapper.CREATION_TIME_KEY,
+								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
+								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+								arcusSessionSerializer.toJson((int) expected.getMaxInactiveInterval().getSeconds()),
+								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+								arcusSessionSerializer.toJson(expected.getLastAccessedTime().toEpochMilli()))), 0);
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
+
+		ArcusSession session = this.arcusRepository.findById(expected.getId());
+		String oldSessionId = session.getId();
+		String newSessionId = session.changeSessionId();
+		assertThat(oldSessionId).isEqualTo("original");
+		assertThat(newSessionId).isEqualTo("test");
+	}
+
+	private String getKey(String id) {
+		return "spring_session_sessions:" + id;
 	}
 
 	private Map<String, Object> map(Object... objects) {

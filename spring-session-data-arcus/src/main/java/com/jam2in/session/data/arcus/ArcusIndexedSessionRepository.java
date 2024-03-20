@@ -29,7 +29,11 @@ import org.springframework.util.CollectionUtils;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -156,12 +160,107 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	@Override
 	public ArcusSession findById(String id) {
-		return null;
+		return getSession(id, false);
 	}
 
 	@Override
 	public Map<String, ArcusSession> findByIndexNameAndIndexValue(String indexName, String indexValue) {
-		return new HashMap<>();
+		if (!PRINCIPAL_NAME_INDEX_NAME.equals(indexName)) {
+			return Collections.emptyMap();
+		}
+
+		String principalKey = getPrincipalKey(indexValue);
+		CollectionFuture<Set<Object>> future = this.arcusClientPool.asyncSopGet(principalKey, 0, false, false);
+
+		Set<Object> sessionIds = getFromFuture(future);
+		if (sessionIds == null) {
+			return Collections.emptyMap();
+		}
+
+		return findByIds(sessionIds, principalKey);
+	}
+
+	private Map<String, ArcusSession> findByIds(Set<Object> sessionIds, String principalKey) {
+		Map<String, ArcusSession> map = new HashMap<>(sessionIds.size());
+		Map<String, CollectionFuture<Map<String, Object>>> futures = new HashMap<>(sessionIds.size());
+
+		for (Object id : sessionIds) {
+			String sessionId = (String) id;
+			String key = getSessionKey(sessionId);
+			futures.put(sessionId, this.arcusClientPool.asyncMopGet(key, false, false));
+		}
+
+		List<String> invalidSessionIds = new ArrayList<>();
+		Map<String, Throwable> throwableMap = new LinkedHashMap<>();
+		for (Map.Entry<String, CollectionFuture<Map<String, Object>>> entry : futures.entrySet()) {
+			String sessionId = entry.getKey();
+			try {
+				Map<String, Object> session = getFromFuture(entry.getValue());
+				if (session != null) {
+					map.put(sessionId, mapToArcusSession(sessionId, false, session));
+				} else {
+					invalidSessionIds.add(sessionId);
+				}
+			} catch (Exception e) {
+				throwableMap.put(sessionId, e);
+			}
+		}
+
+		if(!throwableMap.isEmpty()) {
+			throw new CompositeException("failed to get all sessions by index", throwableMap);
+		}
+
+		removeSessionIdsFromIndex(principalKey, invalidSessionIds);
+		return map;
+	}
+
+	private void removeSessionIdsFromIndex(String principalKey, List<String> invalidSessionIds) {
+		Map<String, CollectionFuture<Boolean>> map = new HashMap<>(invalidSessionIds.size());
+		for (String sessionId : invalidSessionIds) {
+			map.put(sessionId, this.arcusClientPool.asyncSopDelete(principalKey, sessionId, false));
+		}
+
+		Map<String, Throwable> throwableMap = new LinkedHashMap<>();
+		for (Map.Entry<String, CollectionFuture<Boolean>> entry : map.entrySet()) {
+			try {
+				//TODO: handling CollectionResponse and throw exception properly
+				getFromFuture(entry.getValue());
+			} catch (Exception e) {
+				throwableMap.put(entry.getKey(), e);
+			}
+		}
+
+		if(!throwableMap.isEmpty()) {
+			throw new CompositeException("failed to get all sessions by index", throwableMap);
+		}
+	}
+
+	/**
+	 * Gets the session.
+	 *
+	 * @param id           the session id
+	 * @param allowExpired if true, will also include expired sessions that have not been
+	 *                     deleted. If false, will ensure expired sessions are not returned.
+	 * @return the Arcus session
+	 */
+	private ArcusSession getSession(String id, boolean allowExpired) {
+		String key = getSessionKey(id);
+		CollectionFuture<Map<String, Object>> future = this.arcusClientPool.asyncMopGet(key, false, false);
+		return mapToArcusSession(id, allowExpired, getFromFuture(future));
+	}
+
+	private ArcusSession mapToArcusSession(String id, boolean allowExpired, Map<String, Object> entries) {
+		if (CollectionUtils.isEmpty(entries)) {
+			return null;
+		}
+
+		entries = arcusSessionSerializer.deserializeMap(entries);
+		MapSession loaded = this.arcusSessionMapper.apply(id, entries);
+		if (loaded == null || (!allowExpired && loaded.isExpired())) {
+			return null;
+		}
+
+		return new ArcusSession(loaded, false);
 	}
 
 	@Override
@@ -254,11 +353,8 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	private void removeSessionIdFromIndex(String principalArcusKey, String sessionId) {
 		CollectionFuture<Boolean> future = this.arcusClientPool.asyncSopDelete(principalArcusKey, sessionId, false);
-
-		Boolean succeed = getFromFuture(future);
-		if (succeed.equals(false)) {
-			throw new ArcusSystemException("Failed to delete session id from principal index");
-		}
+		//TODO: handling CollectionResponse and throw exception properly
+		getFromFuture(future);
 	}
 
 	/**
@@ -517,7 +613,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 							new CollectionAttributes(0, PRINCIPAL_SET_SIZE, CollectionOverflowAction.error));
 
 			Boolean succeed = getFromFuture(future);
-			if (succeed.equals(false)) {
+			if (Boolean.FALSE.equals(succeed)) {
 				throw new ArcusSystemException("Failed to add session id to principal index");
 			}
 		}
