@@ -21,6 +21,8 @@ import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.function.BiFunction;
 
 /**
@@ -33,7 +35,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	/**
 	 * The default prefix for each key used by the sessions.
 	 */
-	public static final String DEFAULT_KEY_PREFIX = "spring:session";
+	public static final String DEFAULT_PREFIX = "spring_session";
 
 	private final ArcusClientPool arcusClientPool;
 
@@ -43,7 +45,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 	private Duration defaultMaxInactiveInterval = Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS);
 
-	private String keyPrefix = DEFAULT_KEY_PREFIX + ":";
+	private String prefix = DEFAULT_PREFIX;
 
 	private FlushMode flushMode = FlushMode.ON_SAVE;
 
@@ -84,8 +86,9 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	 * @param prefix the Arcus key prefix
 	 */
 	public void setArcusKeyPrefix(String prefix) {
-		Assert.hasText(prefix, "prefix must not be empty");
-		this.keyPrefix = prefix.trim() + ":";
+		Assert.hasText(prefix, "prefix cannot be null or empty");
+		Assert.doesNotContain(prefix, ":", "prefix cannot contain ':'");
+		this.prefix = prefix.trim();
 	}
 
 	/**
@@ -121,19 +124,11 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	public void save(ArcusSession session) {
 		if (!session.isNew) {
 			String key = getSessionKey(session.hasChangedSessionId() ? session.originalSessionId : session.getId());
-			Boolean sessionExists;
 			CollectionFuture<CollectionAttributes> future = this.arcusClientPool.asyncGetAttr(key);
-			try {
-				sessionExists = future.get() != null;
-			} catch (Exception e) {
-				future.cancel(true);
-				if (e instanceof InterruptedException) {
-					Thread.currentThread().interrupt();
-				}
-				throw new RuntimeException(e);
-			}
 
-			if (Boolean.FALSE.equals(sessionExists)) {
+			boolean sessionExists = getFromFuture(future) != null;
+
+			if (!sessionExists) {
 				throw new IllegalStateException("Session was invalidated");
 			}
 		}
@@ -144,19 +139,9 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	@Override
 	public ArcusSession findById(String sessionId) {
 		String key = getSessionKey(sessionId);
-		Map<String, Object> entries;
 		CollectionFuture<Map<String, Object>> future = this.arcusClientPool.asyncMopGet(key, false, false);
 
-		try {
-			entries = future.get();
-		} catch (Exception e) {
-			future.cancel(true);
-			if (e instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			throw new RuntimeException(e);
-		}
-
+		Map<String, Object> entries = getFromFuture(future);
 		if (CollectionUtils.isEmpty(entries)) {
 			return null;
 		}
@@ -174,17 +159,10 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	public void deleteById(String sessionId) {
 		String key = getSessionKey(sessionId);
 		OperationFuture<Boolean> future = this.arcusClientPool.delete(key);
-		try {
-			Boolean b = future.get();
-			if (Boolean.FALSE.equals(b)) {
-				throw new RuntimeException("Failed to delete session: " + sessionId);
-			}
-		} catch (Exception e) {
-			future.cancel(true);
-			if (e instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			throw new RuntimeException(e);
+
+		Boolean succeed = getFromFuture(future);
+		if (Boolean.FALSE.equals(succeed)) {
+			throw new ArcusSystemException("Failed to delete session: " + sessionId);
 		}
 	}
 
@@ -196,7 +174,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	}
 
 	private String getSessionKey(String sessionId) {
-		return this.keyPrefix + "sessions:" + sessionId;
+		return this.prefix + "_sessions:" + sessionId;
 	}
 
 	private static String getAttributeKey(String attributeName) {
@@ -352,17 +330,9 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			CollectionFuture<Map<Integer, CollectionOperationStatus>> insertFuture = ArcusSessionRepository.this
 					.arcusClientPool.asyncMopPipedInsertBulk(sessionIdKey, originalSession, collectionAttributes);
 
-			try {
-				Map<Integer, CollectionOperationStatus> map = insertFuture.get();
-				if (!map.isEmpty()) {
-					throw new RuntimeException("Failed to change session id because insertion failed");
-				}
-			} catch (Exception e) {
-				insertFuture.cancel(true);
-				if (e instanceof InterruptedException) {
-					Thread.currentThread().interrupt();
-				}
-				throw new RuntimeException(e);
+			Map<Integer, CollectionOperationStatus> map = getFromFuture(insertFuture);
+			if (!map.isEmpty()) {
+				throw new ArcusSystemException("Failed to change session id because insertion failed");
 			}
 		}
 
@@ -370,18 +340,9 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			CollectionFuture<Map<String, Object>> getFuture = ArcusSessionRepository.this
 					.arcusClientPool.asyncMopGet(originalSessionIdKey, true, false);
 
-			Map<String, Object> originalSession;
-			try {
-				originalSession = getFuture.get();
-			} catch (Exception e) {
-				getFuture.cancel(true);
-				if (e instanceof InterruptedException) {
-					Thread.currentThread().interrupt();
-				}
-				throw new RuntimeException(e);
-			}
+			Map<String, Object> originalSession = getFromFuture(getFuture);
 			if (originalSession == null) {
-				throw new RuntimeException("no session data from session id: " + this.originalSessionId);
+				throw new ArcusSystemException("no session data from session id: " + this.originalSessionId);
 			}
 			return originalSession;
 		}
@@ -394,9 +355,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			ArcusSession session = findById(getId());
 
 			CollectionAttributes collectionAttributes = new CollectionAttributes();
-			int expireTime = (int) (Instant.ofEpochMilli(getLastAccessedTime().toEpochMilli())
-					.plusSeconds(getMaxInactiveInterval().getSeconds()).toEpochMilli() / 1000);
-			collectionAttributes.setExpireTime(expireTime);
+			collectionAttributes.setExpireTime((int) getLastAccessedTime()
+					.plusSeconds(getMaxInactiveInterval().getSeconds()).getEpochSecond());
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			if (session == null) {
@@ -404,19 +364,9 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 				CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
 						arcusClientPool.asyncMopPipedInsertBulk(key, deltaMap, collectionAttributes);
 
-				Map<Integer, CollectionOperationStatus> map;
-				try {
-					map = future.get();
-				} catch (Exception e) {
-					future.cancel(true);
-					if (e instanceof InterruptedException) {
-						Thread.currentThread().interrupt();
-					}
-					throw new RuntimeException(e);
-				}
-
+				Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 				if (!CollectionUtils.isEmpty(map)) {
-					throw new RuntimeException("Failed to save session");
+					throw new ArcusSystemException("Failed to save session");
 				}
 			} else {
 				// update original session
@@ -424,34 +374,31 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 						ArcusSessionRepository.this.arcusClientPool.asyncMopPipedUpdateBulk(key, deltaMap);
 				CollectionFuture<Boolean> setAttrFuture = ArcusSessionRepository.this.arcusClientPool
 						.asyncSetAttr(key, collectionAttributes);
-				try {
-					Map<Integer, CollectionOperationStatus> map = updateFuture.get();
-					if (!CollectionUtils.isEmpty(map)) {
-						throw new RuntimeException("Failed to update session data: " + map);
-					}
-				} catch (Exception e) {
-					updateFuture.cancel(true);
-					if (e instanceof InterruptedException) {
-						Thread.currentThread().interrupt();
-					}
-					throw new RuntimeException(e);
+				Map<Integer, CollectionOperationStatus> map = getFromFuture(updateFuture);
+				if (!CollectionUtils.isEmpty(map)) {
+					throw new ArcusSystemException("Failed to update session data: " + map);
 				}
 
-				try {
-					Boolean b = setAttrFuture.get();
-					if (Boolean.FALSE.equals(b)) {
-						throw new RuntimeException("Failed to update session attribute");
-					}
-				} catch (Exception e) {
-					setAttrFuture.cancel(true);
-					if (e instanceof InterruptedException) {
-						Thread.currentThread().interrupt();
-					}
-					throw new RuntimeException(e);
+				Boolean succeed = getFromFuture(setAttrFuture);
+				if (Boolean.FALSE.equals(succeed)) {
+					throw new ArcusSystemException("Failed to update session attribute");
 				}
 			}
 
 			this.delta.clear();
 		}
 	}
+
+	static <T> T getFromFuture(Future<T> future) {
+		try {
+			return future.get();
+		} catch (ExecutionException | InterruptedException e) {
+			future.cancel(true);
+			if (e instanceof InterruptedException) {
+				Thread.currentThread().interrupt();
+			}
+			throw new ArcusSystemException(e);
+		}
+	}
+
 }

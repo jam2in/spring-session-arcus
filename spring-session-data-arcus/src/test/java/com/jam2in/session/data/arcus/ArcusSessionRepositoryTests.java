@@ -29,8 +29,15 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicReference;
 
-import static org.assertj.core.api.Assertions.*;
-import static org.mockito.BDDMockito.*;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.mockito.BDDMockito.any;
+import static org.mockito.BDDMockito.anyMap;
+import static org.mockito.BDDMockito.eq;
+import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.verify;
+import static org.mockito.BDDMockito.verifyNoMoreInteractions;
 
 /**
  * Tests for {@link ArcusSessionRepository}.
@@ -84,19 +91,19 @@ class ArcusSessionRepositoryTests {
 	@Test
 	void setArcusKeyPrefix_ValidPrefix_ShouldSetPrefix() {
 		this.sessionRepository.setArcusKeyPrefix("test");
-		assertThat(ReflectionTestUtils.getField(this.sessionRepository, "keyPrefix")).isEqualTo("test:");
+		assertThat(ReflectionTestUtils.getField(this.sessionRepository, "prefix")).isEqualTo("test");
 	}
 
 	@Test
 	void setArcusKeyPrefix_NullPrefix_ShouldThrowException() {
 		assertThatIllegalArgumentException().isThrownBy(() -> this.sessionRepository.setArcusKeyPrefix(null))
-				.withMessage("prefix must not be empty");
+				.withMessage("prefix cannot be null or empty");
 	}
 
 	@Test
 	void setArcusKeyPrefix_EmptyPrefix_ShouldThrowException() {
 		assertThatIllegalArgumentException().isThrownBy(() -> this.sessionRepository.setArcusKeyPrefix(" "))
-				.withMessage("prefix must not be empty");
+				.withMessage("prefix cannot be null or empty");
 	}
 
 	@Test
@@ -137,14 +144,6 @@ class ArcusSessionRepositoryTests {
 		this.sessionRepository.setDefaultMaxInactiveInterval(Duration.ofMinutes(10));
 		ArcusSession arcusSession = this.sessionRepository.createSession();
 		assertThat(arcusSession.getMaxInactiveInterval()).isEqualTo(Duration.ofMinutes(10));
-		verifyNoMoreInteractions(this.arcusClientPool);
-	}
-
-	@Test
-	void notCreateSession_ZeroMaxInactiveInterval() {
-		ArcusSessionRepository.ArcusSession session = this.sessionRepository.new ArcusSession(new MapSession(), false);
-		this.sessionRepository.setDefaultMaxInactiveInterval(Duration.ZERO);
-		this.sessionRepository.save(session);
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
 
@@ -200,7 +199,7 @@ class ArcusSessionRepositoryTests {
 		this.sessionRepository.setArcusKeyPrefix("custom");
 		ArcusSession session = this.sessionRepository.createSession();
 		this.sessionRepository.save(session);
-		String key = "custom:sessions:" + session.getId();
+		String key = "custom_sessions:" + session.getId();
 		verify(this.arcusClientPool).asyncMopGet(eq(key), eq(false), eq(false));
 		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(key), this.delta.capture(), this.collectionAttributes.capture());
 		assertThat(this.delta.getValue()).hasSize(3);
@@ -489,7 +488,7 @@ class ArcusSessionRepositoryTests {
 	}
 
 	private static String getSessionKey(String sessionId) {
-		return "spring:session:sessions:" + sessionId;
+		return "spring_session_sessions:" + sessionId;
 	}
 
 	private static Map<String, Object> mapOf(Object... objects) {

@@ -31,7 +31,7 @@ public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRep
 
 	private Duration maxInactiveInterval = MapSession.DEFAULT_MAX_INACTIVE_INTERVAL;
 
-	private String prefix = ArcusSessionRepository.DEFAULT_KEY_PREFIX;
+	private String prefix = ArcusSessionRepository.DEFAULT_PREFIX;
 
 	private FlushMode flushMode = FlushMode.ON_SAVE;
 

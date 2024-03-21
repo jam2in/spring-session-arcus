@@ -47,7 +47,7 @@ public @interface EnableArcusHttpSession {
 	 *
 	 * @return the unique namespace for keys
 	 */
-	String prefix() default ArcusSessionRepository.DEFAULT_KEY_PREFIX;
+	String prefix() default ArcusSessionRepository.DEFAULT_PREFIX;
 
 	/**
 	 * Flush mode for the Arcus sessions. The default is {@code ON_SAVE} which only
