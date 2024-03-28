@@ -197,7 +197,12 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			try {
 				Map<String, Object> session = getFromFuture(entry.getValue());
 				if (session != null) {
-					map.put(sessionId, mapToArcusSession(sessionId, false, session));
+					ArcusSession arcusSession = mapToArcusSession(sessionId, false, session);
+					if(arcusSession != null) {
+						map.put(sessionId, arcusSession);
+					} else {
+						invalidSessionIds.add(sessionId);
+					}
 				} else {
 					invalidSessionIds.add(sessionId);
 				}
