@@ -40,6 +40,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -425,6 +426,96 @@ class ArcusIndexedSessionRepositoryTests {
 
 		verify(this.arcusClientPool, times(sessionIds.size())).asyncMopGet(anyString(), eq(false), eq(false));
 		assertThat(sessionIdToSessions).hasSize(3);
+	}
+
+	@Test
+	void delete() throws JsonProcessingException {
+		String attrName = "attrName";
+		MapSession expected = new MapSession();
+		expected.setLastAccessedTime(Instant.now().minusSeconds(60));
+		expected.setAttribute(attrName, "attrValue");
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
+						map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
+								arcusSessionSerializer.toJson(expected.getAttribute(attrName)),
+								ArcusSessionMapper.CREATION_TIME_KEY,
+								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
+								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+								arcusSessionSerializer.toJson((int) expected.getMaxInactiveInterval().getSeconds()),
+								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+								arcusSessionSerializer.toJson(expected.getLastAccessedTime().toEpochMilli()))), 0);
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
+		given(this.arcusClientPool.delete(anyString()))
+				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		String id = expected.getId();
+		this.arcusRepository.deleteById(id);
+
+		verify(this.arcusClientPool, atLeastOnce()).delete(getKey(id));
+		verify(this.arcusClientPool, never()).asyncSopDelete(anyString(), eq(getKey(id)), eq(false));
+	}
+
+	@Test
+	void deleteWithIndex() throws JsonProcessingException {
+		given(this.arcusClientPool.asyncSopDelete(anyString(), anyString(), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		String attrName = "attrName";
+		MapSession expected = new MapSession();
+		expected.setLastAccessedTime(Instant.now().minusSeconds(60));
+		expected.setAttribute(attrName, "attrValue");
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
+						map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
+								arcusSessionSerializer.toJson(expected.getAttribute(attrName)),
+								ArcusSessionMapper.CREATION_TIME_KEY,
+								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
+								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+								arcusSessionSerializer.toJson((int) expected.getMaxInactiveInterval().getSeconds()),
+								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+								arcusSessionSerializer.toJson(expected.getLastAccessedTime().toEpochMilli()),
+								"sessionAttr:" + FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME,
+								arcusSessionSerializer.toJson("john"))), 0);
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
+		given(this.arcusClientPool.delete(anyString()))
+				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		String id = expected.getId();
+		this.arcusRepository.deleteById(id);
+
+		verify(this.arcusClientPool, atLeastOnce()).delete(getKey(id));
+		verify(this.arcusClientPool, times(1)).asyncSopDelete(anyString(), eq(id), eq(false));
+	}
+
+	@Test
+	void deleteNullSession() {
+		String id = "abc";
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map()), 0));
+
+		this.arcusRepository.deleteById(id);
+		verify(this.arcusClientPool, times(0)).delete(anyString());
+	}
+
+	@Test
+	void publishEventWhenDeleteSession() throws JsonProcessingException {
+		String id = "abc";
+		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
+						map(ArcusSessionMapper.CREATION_TIME_KEY,
+								arcusSessionSerializer.toJson(Instant.EPOCH.toEpochMilli()),
+								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+								arcusSessionSerializer.toJson(1), ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+								arcusSessionSerializer.toJson(Instant.now().minus(5, ChronoUnit.MINUTES).toEpochMilli()))), 0));
+		given(this.arcusClientPool.delete(anyString()))
+				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		this.arcusRepository.setApplicationEventPublisher(this.publisher);
+
+		this.arcusRepository.deleteById(id);
+
+		verify(this.publisher).publishEvent(this.event.capture());
+		assertThat(this.event.getValue().getSessionId()).isEqualTo(id);
 	}
 
 	@Test
