@@ -270,6 +270,18 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	@Override
 	public void deleteById(String sessionId) {
+		ArcusSession session = getSession(sessionId, true);
+		if (session == null) {
+			return;
+		}
+		Map<String, String> indexes = this.indexResolver.resolveIndexesFor(session);
+		String principal = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
+		if (principal != null) {
+			removeSessionIdFromIndex(getPrincipalKey(principal), sessionId);
+		}
+		OperationFuture<Boolean> future = this.arcusClientPool.delete(getSessionKey(sessionId));
+		getFromFuture(future);
+		handleDeleted(session);
 	}
 
 	@Override
