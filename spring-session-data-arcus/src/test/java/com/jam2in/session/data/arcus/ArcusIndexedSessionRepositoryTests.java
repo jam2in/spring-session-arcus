@@ -16,6 +16,7 @@ import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.FlushMode;
 import org.springframework.session.MapSession;
@@ -717,6 +718,25 @@ class ArcusIndexedSessionRepositoryTests {
 	void setFlushModeNull() {
 		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setFlushMode(null))
 				.withMessage("flushMode cannot be null");
+	}
+
+	@Test
+	void setCleanupCronNull() {
+		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setCleanupCron(null))
+				.withMessage("cleanupCron must not be null");
+	}
+
+	@Test
+	void setCleanupCronInvalid() {
+		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setCleanupCron("test"))
+				.withMessage("cleanupCron must not be valid");
+	}
+
+	@Test
+	void setCleanupCronDisabled() {
+		this.arcusRepository.setCleanupCron(Scheduled.CRON_DISABLED);
+		this.arcusRepository.afterPropertiesSet();
+		assertThat(this.arcusRepository).extracting("taskScheduler").isNull();
 	}
 
 	@Test

@@ -66,4 +66,9 @@ public @interface EnableArcusIndexedHttpSession {
 	 */
 	SaveMode saveMode() default SaveMode.ON_SET_ATTRIBUTE;
 
+	/**
+	 * The cron expression for expired session cleanup job. By default runs every minute.
+	 * @return the session cleanup cron expression
+	 */
+	String cleanupCron() default ArcusIndexedSessionRepository.DEFAULT_CLEANUP_CRON;
 }

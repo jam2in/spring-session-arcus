@@ -9,8 +9,14 @@ import net.spy.memcached.internal.OperationFuture;
 import net.spy.memcached.ops.CollectionOperationStatus;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
+import org.springframework.beans.factory.DisposableBean;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.context.ApplicationEvent;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
+import org.springframework.scheduling.support.CronExpression;
+import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.session.DelegatingIndexResolver;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.FlushMode;
@@ -40,7 +46,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.function.BiFunction;
 
-public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepository<ArcusIndexedSessionRepository.ArcusSession> {
+public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepository<ArcusIndexedSessionRepository.ArcusSession>, InitializingBean, DisposableBean {
 
 	private static final Log logger = LogFactory.getLog(ArcusIndexedSessionRepository.class);
 
@@ -52,6 +58,11 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	 * The default prefix for each key used by the sessions.
 	 */
 	public static final String DEFAULT_PREFIX = "spring_session";
+
+	/**
+	 * The default cron expression used for expired session cleanup job.
+	 */
+	public static final String DEFAULT_CLEANUP_CRON = "0 * * * * *";
 
 	private final ArcusClientPool arcusClientPool;
 
@@ -77,6 +88,10 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
 
+	private String cleanupCron = DEFAULT_CLEANUP_CRON;
+
+	private ThreadPoolTaskScheduler taskScheduler;
+
 	private SessionIdGenerator sessionIdGenerator = UuidSessionIdGenerator.getInstance();
 
 	private BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper = new ArcusSessionMapper();
@@ -96,6 +111,28 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		this.arcusSessionSerializer = new ArcusSessionSerializer(objectMapper);
 		this.expirationPolicy = new ArcusSessionExpirationPolicy(arcusClientPool,
 				this::getExpirationsKey, this::getSessionKey, this::handleExpired);
+	}
+
+	@Override
+	public void afterPropertiesSet() {
+		if (!Scheduled.CRON_DISABLED.equals(this.cleanupCron)) {
+			this.taskScheduler = createTaskScheduler();
+			this.taskScheduler.initialize();
+			this.taskScheduler.schedule(this::cleanupExpiredSessions, new CronTrigger(this.cleanupCron));
+		}
+	}
+
+	private ThreadPoolTaskScheduler createTaskScheduler() {
+		ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
+		taskScheduler.setThreadNamePrefix("spring-session-");
+		return taskScheduler;
+	}
+
+	@Override
+	public void destroy() {
+		if (this.taskScheduler != null) {
+			this.taskScheduler.destroy();
+		}
 	}
 
 	/**
@@ -151,6 +188,21 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	public void setSaveMode(SaveMode saveMode) {
 		Assert.notNull(saveMode, "saveMode must not be null");
 		this.saveMode = saveMode;
+	}
+
+	/**
+	 * Set the cleanup cron expression.
+	 *
+	 * @param cleanupCron the cleanup cron expression
+	 * @see CronExpression
+	 * @see Scheduled#CRON_DISABLED
+	 */
+	public void setCleanupCron(String cleanupCron) {
+		Assert.notNull(cleanupCron, "cleanupCron must not be null");
+		if (!Scheduled.CRON_DISABLED.equals(cleanupCron)) {
+			Assert.isTrue(CronExpression.isValidExpression(cleanupCron), "cleanupCron must be valid");
+		}
+		this.cleanupCron = cleanupCron;
 	}
 
 	@Override
@@ -292,6 +344,11 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		session.flushImmediateIfNecessary();
 		handleCreated(session);
 		return session;
+	}
+
+	public void cleanupExpiredSessions() {
+		logger.debug("cleanup start");
+		this.expirationPolicy.cleanExpiredSessions();
 	}
 
 	private void handleCreated(ArcusSession session) {

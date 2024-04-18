@@ -24,6 +24,9 @@ import java.util.Map;
 @Configuration(proxyBeanMethods = false)
 public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessionConfiguration<ArcusIndexedSessionRepository>
 		implements EmbeddedValueResolverAware, ImportAware {
+
+	private String cleanupCron = ArcusIndexedSessionRepository.DEFAULT_CLEANUP_CRON;
+
 	private IndexResolver<Session> indexResolver;
 
 	private ApplicationEventPublisher applicationEventPublisher;
@@ -46,10 +49,15 @@ public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessi
 		}
 		sessionRepository.setFlushMode(getFlushMode());
 		sessionRepository.setSaveMode(getSaveMode());
+		sessionRepository.setCleanupCron(this.cleanupCron);
 		sessionRepository.setSessionIdGenerator(this.sessionIdGenerator);
 		getSessionRepositoryCustomizers()
 				.forEach(sessionRepositoryCustomizer -> sessionRepositoryCustomizer.customize(sessionRepository));
 		return sessionRepository;
+	}
+
+	public void setCleanupCron(String cleanupCron) {
+		this.cleanupCron = cleanupCron;
 	}
 
 	@Autowired
@@ -82,6 +90,10 @@ public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessi
 		}
 		setFlushMode(attributes.getEnum("flushMode"));
 		setSaveMode(attributes.getEnum("saveMode"));
+		String cleanupCronValue = attributes.getString("cleanupCron");
+		if (StringUtils.hasText(cleanupCronValue)) {
+			setCleanupCron(cleanupCronValue);
+		}
 	}
 
 	@Autowired(required = false)
