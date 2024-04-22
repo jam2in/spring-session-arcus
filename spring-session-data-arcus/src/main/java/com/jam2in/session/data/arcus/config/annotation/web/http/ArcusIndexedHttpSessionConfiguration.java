@@ -1,8 +1,6 @@
 package com.jam2in.session.data.arcus.config.annotation.web.http;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository;
-import net.spy.memcached.ArcusClientPool;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.EmbeddedValueResolverAware;
@@ -37,8 +35,9 @@ public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessi
 
 	@Bean
 	@Override
-	public ArcusIndexedSessionRepository sessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper) {
-		ArcusIndexedSessionRepository sessionRepository = new ArcusIndexedSessionRepository(arcusClientPool, objectMapper);
+	public ArcusIndexedSessionRepository sessionRepository() {
+		ArcusIndexedSessionRepository sessionRepository =
+				new ArcusIndexedSessionRepository(getArcusClientPool(), getObjectMapper());
 		sessionRepository.setApplicationEventPublisher(this.applicationEventPublisher);
 		if (this.indexResolver != null) {
 			sessionRepository.setIndexResolver(this.indexResolver);
@@ -100,4 +99,5 @@ public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessi
 	public void setSessionIdGenerator(SessionIdGenerator sessionIdGenerator) {
 		this.sessionIdGenerator = sessionIdGenerator;
 	}
+
 }

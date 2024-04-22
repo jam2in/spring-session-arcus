@@ -3,6 +3,7 @@ package com.jam2in.session.data.arcus.config.annotation.web.http;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusSessionRepository;
+import com.jam2in.session.data.arcus.config.annotation.SpringSessionArcusClientPool;
 import net.spy.memcached.ArcusClientPool;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -37,9 +38,13 @@ public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRep
 
 	private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
 
+	private ArcusClientPool arcusClientPool;
+
+	private ObjectMapper objectMapper;
+
 	private List<SessionRepositoryCustomizer<T>> sessionRepositoryCustomizers;
 
-	public abstract T sessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper);
+	public abstract T sessionRepository();
 
 	protected Duration getMaxInactiveInterval() {
 		return this.maxInactiveInterval;
@@ -76,6 +81,25 @@ public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRep
 		this.saveMode = saveMode;
 	}
 
+	@Autowired
+	public void setArcusClientPool(@SpringSessionArcusClientPool ObjectProvider<ArcusClientPool> springSessionArcusClientPool,
+			ObjectProvider<ArcusClientPool> arcusClientPool) {
+		this.arcusClientPool = springSessionArcusClientPool.getIfAvailable(arcusClientPool::getObject);
+	}
+
+	public ArcusClientPool getArcusClientPool() {
+		return this.arcusClientPool;
+	}
+
+	@Autowired
+	public void setObjectMapper(ObjectProvider<ObjectMapper> objectMapper) {
+		this.objectMapper = objectMapper.getIfAvailable(ObjectMapper::new);
+	}
+
+	public ObjectMapper getObjectMapper() {
+		return this.objectMapper;
+	}
+
 	@Autowired(required = false)
 	public void setSessionRepositoryCustomizer(
 			ObjectProvider<SessionRepositoryCustomizer<T>> sessionRepositoryCustomizers) {
@@ -85,4 +109,5 @@ public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRep
 	protected List<SessionRepositoryCustomizer<T>> getSessionRepositoryCustomizers() {
 		return this.sessionRepositoryCustomizers;
 	}
+
 }
