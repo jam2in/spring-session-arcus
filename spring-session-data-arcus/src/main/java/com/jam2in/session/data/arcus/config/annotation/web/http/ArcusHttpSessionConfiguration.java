@@ -1,12 +1,7 @@
 package com.jam2in.session.data.arcus.config.annotation.web.http;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusSessionRepository;
-import net.spy.memcached.ArcusClient;
-import net.spy.memcached.ArcusClientPool;
-import net.spy.memcached.ConnectionFactoryBuilder;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.EmbeddedValueResolverAware;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -32,19 +27,10 @@ public class ArcusHttpSessionConfiguration extends AbstractArcusHttpSessionConfi
 	private StringValueResolver embeddedValueResolver;
 	private SessionIdGenerator sessionIdGenerator = UuidSessionIdGenerator.getInstance();
 
-	// TODO: ConnectionFactoryBuilder 설정 빈으로 받도록 수정
-	@Bean
-	protected ArcusClientPool arcusClientPool(@Value("${arcus.host-ports}") String hostPorts,
-											  @Value("${arcus.service-code}") String serviceCode,
-											  @Value("${arcus.pool-size}") int poolSize) {
-		return ArcusClient.createArcusClientPool(hostPorts, serviceCode, new ConnectionFactoryBuilder(), poolSize);
-	}
-
-	// TODO: objectMapper가 사용자에 의해 빈으로 등록되지 않았으면 기본 objectMapper를 사용하도록 수정
 	@Bean
 	@Override
-	public ArcusSessionRepository sessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper) {
-		ArcusSessionRepository sessionRepository = new ArcusSessionRepository(arcusClientPool, objectMapper);
+	public ArcusSessionRepository sessionRepository() {
+		ArcusSessionRepository sessionRepository = new ArcusSessionRepository(getArcusClientPool(), getObjectMapper());
 
 		sessionRepository.setDefaultMaxInactiveInterval(getMaxInactiveInterval());
 		if (StringUtils.hasText(getArcusPrefix())) {
