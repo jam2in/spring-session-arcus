@@ -13,10 +13,13 @@ repositories {
 dependencies {
     implementation "org.springframework:spring-web"
     implementation "org.springframework:spring-context"
+    implementation 'org.springframework.boot:spring-boot:3.2.4'
+    implementation "org.springframework.boot:spring-boot-autoconfigure:3.2.4"
+    implementation "org.springframework.boot:spring-boot-configuration-processor:3.2.4"
+    implementation 'org.springframework.boot:spring-boot-starter-parent:3.2.4'
     implementation "org.springframework.session:spring-session-core:3.2.1"
     implementation "com.fasterxml.jackson.core:jackson-databind"
     implementation "com.jam2in.arcus:arcus-java-client:1.13.4"
-
     testImplementation "jakarta.servlet:jakarta.servlet-api"
     testImplementation "org.assertj:assertj-core"
     testImplementation "org.junit.jupiter:junit-jupiter"
@@ -25,7 +28,11 @@ dependencies {
     testImplementation "org.mockito:mockito-junit-jupiter"
     testImplementation "org.springframework:spring-web"
     testImplementation "org.springframework:spring-test"
+    testImplementation "org.springframework:spring-core-test"
+    testImplementation "org.springframework.boot:spring-boot-starter-test"
     testImplementation "org.springframework.security:spring-security-core"
+    testImplementation "org.springframework.session:spring-session-data-redis"
+    testImplementation "org.testcontainers:junit-jupiter"
     testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine"
 }
 
