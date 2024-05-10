@@ -1,0 +1,33 @@
+version: "3.1"
+
+services:
+  zoo1:
+    image: zookeeper:3.5.9
+    hostname: zoo1
+    ports:
+      - 2181:2181
+    environment:
+      ZOO_MY_ID: 1
+      ZOO_SERVERS: server.1=zoo1:2888:3888;2181
+    restart: always
+  register:
+    depends_on:
+      - zoo1
+    image: jam2in/zkcli:3.5.9
+    environment:
+      ZK_ENSEMBLE: zoo1:2181
+      SERVICE_CODE: test
+      CACHENODES: 127.0.0.1:11211
+    restart: on-failure
+  cache1:
+    depends_on:
+      register:
+        condition: service_completed_successfully
+    image: jam2in/arcus-memcached
+    command: -m 100 -p 11211 -z zoo1:2181
+    hostname: cache1
+    ports:
+      - 11211:11211
+    environment:
+      ARCUS_CACHE_PUBLIC_IP: 127.0.0.1
+    restart: always

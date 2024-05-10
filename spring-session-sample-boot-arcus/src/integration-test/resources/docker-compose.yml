@@ -13,15 +13,12 @@ services:
   register:
     depends_on:
       - zoo1
-      - zoo2
-      - zoo3
     image: jam2in/zkcli:3.5.9
     environment:
       ZK_ENSEMBLE: zoo1:2181
       SERVICE_CODE: test
-      CACHENODES: cache1:11211
+      CACHENODES: 127.0.0.1:11211
     restart: on-failure
-
   cache1:
     depends_on:
       register:
