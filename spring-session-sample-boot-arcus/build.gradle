@@ -1,0 +1,66 @@
+plugins {
+    id 'java'
+}
+
+group = 'com.jam2in'
+version = '1.0-SNAPSHOT'
+
+repositories {
+    mavenCentral()
+}
+
+configurations {
+    integrationTestCompile {
+        extendsFrom testImplementation
+    }
+    integrationTestRuntime {
+        extendsFrom integrationTestCompile, testRuntimeOnly
+    }
+}
+
+sourceSets {
+    integrationTest {
+        java.srcDir project.file('src/integration-test/java')
+        resources.srcDir project.file('src/integration-test/resources')
+        compileClasspath = sourceSets.main.output + sourceSets.test.output + configurations.integrationTestCompile
+        runtimeClasspath = output + compileClasspath + configurations.integrationTestRuntime
+    }
+}
+
+dependencies {
+    implementation(project(":spring-session-data-arcus"))
+    implementation 'com.jam2in.arcus:arcus-java-client:1.13.4'
+    implementation "org.springframework.boot:spring-boot-starter-web"
+    implementation "org.springframework.boot:spring-boot-starter-thymeleaf"
+    implementation "org.springframework.boot:spring-boot-starter-security"
+    implementation "org.springframework.boot:spring-boot-devtools"
+    implementation "nz.net.ultraq.thymeleaf:thymeleaf-layout-dialect"
+    implementation "org.webjars:bootstrap:2.3.2"
+    implementation "org.webjars:html5shiv:3.7.3-1"
+    implementation "org.webjars:webjars-locator-core"
+
+    testImplementation "org.springframework.boot:spring-boot-starter-test"
+    testImplementation "org.junit.jupiter:junit-jupiter-api"
+    testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine"
+    implementation "org.testcontainers:testcontainers"
+
+    integrationTestCompile "org.seleniumhq.selenium:htmlunit-driver"
+    integrationTestCompile "org.seleniumhq.selenium:selenium-support"
+    integrationTestCompile "org.testcontainers:testcontainers"
+}
+
+test {
+    useJUnitPlatform()
+}
+
+tasks.register("integrationTest", Test) {
+    group = 'Verification'
+    description = 'Runs the integration tests.'
+    dependsOn 'jar'
+    testClassesDirs = sourceSets.integrationTest.output.classesDirs
+    classpath = sourceSets.integrationTest.runtimeClasspath
+    shouldRunAfter test
+    useJUnitPlatform()
+}
+
+tasks.check.dependsOn integrationTest
