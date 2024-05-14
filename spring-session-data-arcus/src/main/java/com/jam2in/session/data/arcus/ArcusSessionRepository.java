@@ -139,9 +139,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	@Override
 	public ArcusSession findById(String sessionId) {
 		String key = getSessionKey(sessionId);
-		CollectionFuture<Map<String, Object>> future = this.arcusClientPool.asyncMopGet(key, false, false);
-
-		Map<String, Object> entries = getFromFuture(future);
+		Map<String, Object> entries = getSession(key);
 		if (CollectionUtils.isEmpty(entries)) {
 			return null;
 		}
@@ -153,6 +151,11 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 		}
 
 		return new ArcusSession(session, false);
+	}
+
+	private Map<String, Object> getSession(String key) {
+		CollectionFuture<Map<String, Object>> future = this.arcusClientPool.asyncMopGet(key, false, false);
+		return getFromFuture(future);
 	}
 
 	@Override
@@ -352,14 +355,14 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 				return;
 			}
 			String key = getSessionKey(getId());
-			ArcusSession session = findById(getId());
+			Map<String, Object> session = getSession(getSessionKey(getId()));
 
 			CollectionAttributes collectionAttributes = new CollectionAttributes();
 			collectionAttributes.setExpireTime((int) getLastAccessedTime()
 					.plusSeconds(getMaxInactiveInterval().getSeconds()).getEpochSecond());
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
-			if (session == null) {
+			if (CollectionUtils.isEmpty(session)) {
 				// if there's no session yet, create new session
 				CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
 						arcusClientPool.asyncMopPipedInsertBulk(key, deltaMap, collectionAttributes);
@@ -370,15 +373,35 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 				}
 			} else {
 				// update original session
-				CollectionFuture<Map<Integer, CollectionOperationStatus>> updateFuture =
-						ArcusSessionRepository.this.arcusClientPool.asyncMopPipedUpdateBulk(key, deltaMap);
-				CollectionFuture<Boolean> setAttrFuture = ArcusSessionRepository.this.arcusClientPool
-						.asyncSetAttr(key, collectionAttributes);
-				Map<Integer, CollectionOperationStatus> map = getFromFuture(updateFuture);
-				if (!CollectionUtils.isEmpty(map)) {
-					throw new ArcusSystemException("Failed to update session data: " + map);
+				Map<String, Object> toInsert = new HashMap<>();
+				Map<String, Object> toUpdate = new HashMap<>();
+				deltaMap.forEach((key1, value) -> {
+					if (session.containsKey(key1)) {
+						toUpdate.put(key1, value);
+					} else {
+						toInsert.put(key1, value);
+					}
+				});
+
+				CollectionFuture<Map<Integer, CollectionOperationStatus>> future;
+				if (!toInsert.isEmpty()) {
+					future = ArcusSessionRepository.this.arcusClientPool.asyncMopPipedInsertBulk(key, toInsert, null);
+					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
+					if (!CollectionUtils.isEmpty(map)) {
+						throw new ArcusSystemException("Failed to insert session data: " + map);
+					}
 				}
 
+				if (!toUpdate.isEmpty()) {
+					future = ArcusSessionRepository.this.arcusClientPool.asyncMopPipedUpdateBulk(key, toUpdate);
+					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
+					if (!CollectionUtils.isEmpty(map)) {
+						throw new ArcusSystemException("Failed to update session data: " + map);
+					}
+				}
+
+				CollectionFuture<Boolean> setAttrFuture = ArcusSessionRepository.this.arcusClientPool
+						.asyncSetAttr(key, collectionAttributes);
 				Boolean succeed = getFromFuture(setAttrFuture);
 				if (Boolean.FALSE.equals(succeed)) {
 					throw new ArcusSystemException("Failed to update session attribute");

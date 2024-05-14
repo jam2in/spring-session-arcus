@@ -1,6 +1,5 @@
 package com.jam2in.session.data.arcus;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusSessionRepository.ArcusSession;
 import net.spy.memcached.ArcusClientPool;
@@ -38,6 +37,7 @@ import static org.mockito.BDDMockito.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.verify;
 import static org.mockito.BDDMockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.times;
 
 /**
  * Tests for {@link ArcusSessionRepository}.
@@ -227,7 +227,7 @@ class ArcusSessionRepositoryTests {
 	}
 
 	@Test
-	void save_SessionExistsAndHasChanges_ShouldSaveSession() throws JsonProcessingException {
+	void save_SessionExistsAndHasChanges_ShouldSaveSession() {
 		given(this.arcusClientPool.asyncGetAttr(eq(TEST_SESSION_KEY)))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new CollectionAttributes()), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
@@ -241,6 +241,8 @@ class ArcusSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopGet(eq(TEST_SESSION_KEY), eq(false), eq(false))).willReturn(getFuture);
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> collectionFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
+				.willReturn(collectionFuture);
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
 				.willReturn(collectionFuture);
 		given(this.arcusClientPool.asyncSetAttr(eq(TEST_SESSION_KEY), any()))
@@ -252,9 +254,11 @@ class ArcusSessionRepositoryTests {
 		this.sessionRepository.save(session);
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
 		verify(this.arcusClientPool).asyncMopGet(eq(TEST_SESSION_KEY), eq(false), eq(false));
+		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), eq(null));
+		assertThat(this.delta.getValue()).hasSize(1); // only insert attribute2
 		verify(this.arcusClientPool).asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), this.delta.capture());
+		assertThat(this.delta.getValue()).hasSize(1); // only update lastAccessedTime
 		verify(this.arcusClientPool).asyncSetAttr(eq(TEST_SESSION_KEY), this.collectionAttributes.capture());
-		assertThat(this.delta.getValue()).hasSize(2);
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
 
@@ -269,7 +273,7 @@ class ArcusSessionRepositoryTests {
 	}
 
 	@Test
-	void save_WithSaveModeOnSetAttribute_ShouldSaveSession() throws JsonProcessingException {
+	void save_WithSaveModeOnSetAttribute_ShouldSaveSession() {
 		given(this.arcusClientPool.asyncGetAttr(eq(TEST_SESSION_KEY)))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new CollectionAttributes()), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
@@ -282,7 +286,8 @@ class ArcusSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopGet(eq(TEST_SESSION_KEY), eq(false), eq(false))).willReturn(getFuture);
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> collectionFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
-		given(this.arcusClientPool.asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), anyMap())).willReturn(collectionFuture);
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
+				.willReturn(collectionFuture);
 		given(this.arcusClientPool.asyncSetAttr(eq(TEST_SESSION_KEY), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
@@ -297,13 +302,14 @@ class ArcusSessionRepositoryTests {
 		session.setAttribute("attribute3", "value4");
 		this.sessionRepository.save(session);
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
-		verify(this.arcusClientPool).asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), this.delta.capture());
+		verify(this.arcusClientPool)
+				.asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), eq(null));
 		assertThat(this.delta.getValue()).hasSize(1);
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
 
 	@Test
-	void saveWithSaveModeOnGetAttribute() throws JsonProcessingException {
+	void saveWithSaveModeOnGetAttribute() {
 		given(this.arcusClientPool.asyncGetAttr(eq(TEST_SESSION_KEY)))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new CollectionAttributes()), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
@@ -314,10 +320,10 @@ class ArcusSessionRepositoryTests {
 						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
 						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", arcusSessionSerializer.toJson("value1"))), 0);
 		given(this.arcusClientPool.asyncMopGet(eq(TEST_SESSION_KEY), eq(false), eq(false))).willReturn(getFuture);
-
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> collectionFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
-		given(this.arcusClientPool.asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), anyMap())).willReturn(collectionFuture);
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
+				.willReturn(collectionFuture);
 
 		given(this.arcusClientPool.asyncSetAttr(eq(TEST_SESSION_KEY), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
@@ -332,13 +338,13 @@ class ArcusSessionRepositoryTests {
 		session.setAttribute("attribute3", "value4");
 		this.sessionRepository.save(session);
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
-		verify(this.arcusClientPool).asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), this.delta.capture());
+		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), eq(null));
 		assertThat(this.delta.getValue()).hasSize(2);
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
 
 	@Test
-	void saveWithSaveModeAlways() throws JsonProcessingException {
+	void saveWithSaveModeAlways() {
 		given(this.arcusClientPool.asyncGetAttr(eq(TEST_SESSION_KEY)))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new CollectionAttributes()), 0));
 
@@ -353,6 +359,8 @@ class ArcusSessionRepositoryTests {
 
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> collectionFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
+				.willReturn(collectionFuture);
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), anyMap())).willReturn(collectionFuture);
 
 		given(this.arcusClientPool.asyncSetAttr(eq(TEST_SESSION_KEY), any()))
@@ -368,8 +376,10 @@ class ArcusSessionRepositoryTests {
 		session.setAttribute("attribute3", "value4");
 		this.sessionRepository.save(session);
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
+		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), eq(null));
+		assertThat(this.delta.getValue()).hasSize(2);
 		verify(this.arcusClientPool).asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), this.delta.capture());
-		assertThat(this.delta.getValue()).hasSize(3);
+		assertThat(this.delta.getValue()).hasSize(1);
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
 
@@ -386,7 +396,7 @@ class ArcusSessionRepositoryTests {
 	}
 
 	@Test
-	void findById_SessionExists_ShouldReturnSession() throws JsonProcessingException {
+	void findById_SessionExists_ShouldReturnSession() {
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> collectionFuture = new CollectionFuture<>(new CountDownLatch(0),
 				new AtomicReference<>(mapOf(ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
@@ -410,7 +420,7 @@ class ArcusSessionRepositoryTests {
 	}
 
 	@Test
-	void findById_SessionExistsAndIsExpired_ShouldReturnNull() throws JsonProcessingException {
+	void findById_SessionExistsAndIsExpired_ShouldReturnNull() {
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> collectionFuture = new CollectionFuture<>(new CountDownLatch(0),
 				new AtomicReference<>(mapOf(ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
@@ -470,7 +480,7 @@ class ArcusSessionRepositoryTests {
 	}
 
 	@Test
-	void findByIdWhenChangeSessionIdThenUsesSessionIdGenerator() throws JsonProcessingException {
+	void findByIdWhenChangeSessionIdThenUsesSessionIdGenerator() {
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> collectionFuture = new CollectionFuture<>(new CountDownLatch(0),
 				new AtomicReference<>(mapOf(ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),

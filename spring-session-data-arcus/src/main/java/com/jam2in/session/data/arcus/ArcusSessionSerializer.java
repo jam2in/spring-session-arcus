@@ -2,51 +2,68 @@ package com.jam2in.session.data.arcus;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.apache.commons.logging.Log;
+import org.apache.commons.logging.LogFactory;
 
 import java.util.HashMap;
 import java.util.Map;
 
 public class ArcusSessionSerializer {
+
+	private static final Log logger = LogFactory.getLog(ArcusSessionSerializer.class);
+
+	private static final String BYTE_CLASS_NAME = byte[].class.getName();
+
+	private static final byte[] EMPTY_BYTE_ARRAY = new byte[0];
+
 	private final ObjectMapper objectMapper;
 
 	public ArcusSessionSerializer(ObjectMapper objectMapper) {
 		this.objectMapper = objectMapper;
 	}
 
-	public Object fromJson(String target) throws JsonProcessingException, ClassNotFoundException {
+	public Object fromJson(String target) {
 		int i = target.indexOf("|");
 		String typeString = target.substring(0, i);
-		Class<?> aClass = Class.forName(typeString);
 		try {
-			return objectMapper.readValue(target.substring(i + 1), aClass);
-		} catch (Exception e) {
-			throw new IllegalStateException("Cannot deserialize value from JSON String.", e);
+			Class<?> aClass = Class.forName(typeString);
+			Object o = objectMapper.readValue(target.substring(i + 1), aClass);
+			if (o != null && aClass.equals(byte[].class) && ((byte[]) o).length == 0) {
+				return null;
+			}
+			return o;
+		} catch (ClassNotFoundException e) {
+			throw new ArcusSystemException("cannot find class: " + typeString);
+		} catch (JsonProcessingException e) {
+			// FIXME: for now, do not throw exception when deserialize failed.
+			logger.warn("Failed to deserialize: " + target, e);
+			return null;
 		}
 	}
 
-	public String toJson(Object target) throws JsonProcessingException {
-		if (target != null) {
-			return target.getClass().getName() + "|" + objectMapper.writeValueAsString(target);
-		} else {
-			return null;
+	public String toJson(Object target) {
+		try {
+			if (target != null) {
+				return target.getClass().getName() + "|" + objectMapper.writeValueAsString(target);
+			} else {
+				return BYTE_CLASS_NAME + "|" + objectMapper.writeValueAsString(EMPTY_BYTE_ARRAY);
+			}
+		} catch (JsonProcessingException e) {
+			throw new ArcusSystemException(e);
 		}
 	}
 
 	public Map<String, Object> deserializeMap(Map<String, Object> serializedMap) {
 		Map<String, Object> resultMap = new HashMap<>();
 		if (serializedMap != null) {
-			for(Map.Entry<String, Object> entry : serializedMap.entrySet()) {
+			for (Map.Entry<String, Object> entry : serializedMap.entrySet()) {
 				String key = entry.getKey();
 				Object value = entry.getValue();
-				try {
-					if(value == null) {
-						resultMap.put(key, null);
-						continue;
-					}
-					resultMap.put(key, fromJson(value.toString()));
-				} catch (JsonProcessingException | ClassNotFoundException e) {
-					throw new RuntimeException(e);
+				if (value == null) {
+					resultMap.put(key, null);
+					continue;
 				}
+				resultMap.put(key, fromJson(value.toString()));
 			}
 		}
 		return resultMap;
@@ -55,13 +72,7 @@ public class ArcusSessionSerializer {
 	public Map<String, Object> serializeMap(Map<String, Object> map) {
 		Map<String, Object> resultMap = new HashMap<>();
 		if (map != null) {
-			map.forEach((key, value) -> {
-				try {
-					resultMap.put(key, toJson(value));
-				} catch (JsonProcessingException e) {
-					throw new RuntimeException(e);
-				}
-			});
+			map.forEach((key, value) -> resultMap.put(key, toJson(value)));
 		}
 		return resultMap;
 	}
