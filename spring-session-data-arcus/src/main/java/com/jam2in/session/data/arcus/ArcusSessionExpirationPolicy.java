@@ -3,6 +3,7 @@ package com.jam2in.session.data.arcus;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.CollectionAttributes;
 import net.spy.memcached.collection.CollectionOverflowAction;
+import net.spy.memcached.collection.CollectionResponse;
 import net.spy.memcached.internal.CollectionFuture;
 import net.spy.memcached.internal.OperationFuture;
 import org.apache.commons.logging.Log;
@@ -103,7 +104,8 @@ final class ArcusSessionExpirationPolicy {
 				new CollectionAttributes(expiresInMillis, 4000L, CollectionOverflowAction.error));
 		try {
 			Boolean b = future.get();
-			if (Boolean.FALSE.equals(b)) {
+			if (Boolean.FALSE.equals(b) && future.getOperationStatus().getResponse()
+					.equals(CollectionResponse.OVERFLOWED)) {
 				throw new RuntimeException("Failed to add the expiration key: " + expireSessionId);
 			}
 		} catch (ExecutionException | InterruptedException e) {

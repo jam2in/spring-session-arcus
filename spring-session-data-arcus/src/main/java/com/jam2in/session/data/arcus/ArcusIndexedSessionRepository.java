@@ -250,7 +250,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 				Map<String, Object> session = getFromFuture(entry.getValue());
 				if (session != null) {
 					ArcusSession arcusSession = mapToArcusSession(sessionId, false, session);
-					if(arcusSession != null) {
+					if (arcusSession != null) {
 						map.put(sessionId, arcusSession);
 					} else {
 						invalidSessionIds.add(sessionId);
@@ -263,7 +263,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			}
 		}
 
-		if(!throwableMap.isEmpty()) {
+		if (!throwableMap.isEmpty()) {
 			throw new CompositeException("failed to get all sessions by index", throwableMap);
 		}
 
@@ -287,7 +287,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			}
 		}
 
-		if(!throwableMap.isEmpty()) {
+		if (!throwableMap.isEmpty()) {
 			throw new CompositeException("failed to get all sessions by index", throwableMap);
 		}
 	}
@@ -302,8 +302,12 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	 */
 	private ArcusSession getSession(String id, boolean allowExpired) {
 		String key = getSessionKey(id);
+		return mapToArcusSession(id, allowExpired, getSession(key));
+	}
+
+	private Map<String, Object> getSession(String key) {
 		CollectionFuture<Map<String, Object>> future = this.arcusClientPool.asyncMopGet(key, false, false);
-		return mapToArcusSession(id, allowExpired, getFromFuture(future));
+		return getFromFuture(future);
 	}
 
 	private ArcusSession mapToArcusSession(String id, boolean allowExpired, Map<String, Object> entries) {
@@ -630,7 +634,9 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			String key = getSessionKey(sessionId);
-			if (this.isNew) {
+			Map<String, Object> session = getSession(key);
+
+			if (CollectionUtils.isEmpty(session)) {
 				// if there's no session yet, create new session
 				CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
 						arcusClientPool.asyncMopPipedInsertBulk(key, deltaMap, collectionAttributes);
@@ -641,16 +647,35 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 				}
 			} else {
 				// update original session
-				CollectionFuture<Map<Integer, CollectionOperationStatus>> updateFuture =
-						ArcusIndexedSessionRepository.this.arcusClientPool.asyncMopPipedUpdateBulk(key, deltaMap);
-				CollectionFuture<Boolean> setAttrFuture = ArcusIndexedSessionRepository.this.arcusClientPool
-						.asyncSetAttr(key, collectionAttributes);
+				Map<String, Object> toInsert = new HashMap<>();
+				Map<String, Object> toUpdate = new HashMap<>();
+				deltaMap.forEach((key1, value) -> {
+					if (session.containsKey(key1)) {
+						toUpdate.put(key1, value);
+					} else {
+						toInsert.put(key1, value);
+					}
+				});
 
-				Map<Integer, CollectionOperationStatus> map = getFromFuture(updateFuture);
-				if (!CollectionUtils.isEmpty(map)) {
-					throw new ArcusSystemException("Failed to update session data: " + map.values());
+				CollectionFuture<Map<Integer, CollectionOperationStatus>> future;
+				if (!toInsert.isEmpty()) {
+					future = ArcusIndexedSessionRepository.this.arcusClientPool.asyncMopPipedInsertBulk(key, toInsert, null);
+					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
+					if (!CollectionUtils.isEmpty(map)) {
+						throw new ArcusSystemException("Failed to insert session data: " + map);
+					}
 				}
 
+				if (!toUpdate.isEmpty()) {
+					future = ArcusIndexedSessionRepository.this.arcusClientPool.asyncMopPipedUpdateBulk(key, toUpdate);
+					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
+					if (!CollectionUtils.isEmpty(map)) {
+						throw new ArcusSystemException("Failed to update session data: " + map);
+					}
+				}
+
+				CollectionFuture<Boolean> setAttrFuture = ArcusIndexedSessionRepository.this.arcusClientPool
+						.asyncSetAttr(key, collectionAttributes);
 				Boolean succeed = getFromFuture(setAttrFuture);
 				if (Boolean.FALSE.equals(succeed)) {
 					throw new ArcusSystemException("Failed to update session attribute");
