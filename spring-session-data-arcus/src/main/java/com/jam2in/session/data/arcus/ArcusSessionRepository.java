@@ -164,7 +164,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 		OperationFuture<Boolean> future = this.arcusClientPool.delete(key);
 
 		Boolean succeed = getFromFuture(future);
-		if (Boolean.FALSE.equals(succeed)) {
+		if (succeed == null) {
 			throw new ArcusSystemException("Failed to delete session: " + sessionId);
 		}
 	}
@@ -323,6 +323,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 							.plusSeconds(getMaxInactiveInterval().getSeconds()).toEpochMilli() / 1000);
 					collectionAttributes.setExpireTime(expireTime);
 					saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
+					deleteOldSession(originalSessionIdKey);
 				}
 				this.originalSessionId = getId();
 			}
@@ -348,6 +349,15 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 				throw new ArcusSystemException("no session data from session id: " + this.originalSessionId);
 			}
 			return originalSession;
+		}
+
+		private void deleteOldSession(String originalSessionIdKey) {
+			OperationFuture<Boolean> deleteFuture = ArcusSessionRepository.this.arcusClientPool.delete(originalSessionIdKey);
+
+			Boolean succeed = getFromFuture(deleteFuture);
+			if (succeed == null) {
+				throw new ArcusSystemException("Failed to delete old session: " + this.originalSessionId);
+			}
 		}
 
 		private void saveDelta() {
