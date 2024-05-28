@@ -20,8 +20,8 @@ configurations {
 
 sourceSets {
     integrationTest {
-        java.srcDir project.file('src/integration-test/java')
-        resources.srcDir project.file('src/integration-test/resources')
+        java.srcDir file('src/integration-test/java')
+        resources.srcDir file('src/integration-test/resources')
         compileClasspath = sourceSets.main.output + sourceSets.test.output + configurations.integrationTestCompile
         runtimeClasspath = output + compileClasspath + configurations.integrationTestRuntime
     }
@@ -53,7 +53,7 @@ test {
     useJUnitPlatform()
 }
 
-tasks.register("integrationTest", Test) {
+tasks.register("sampleIntegrationTest", Test) {
     group = 'Verification'
     description = 'Runs the integration tests.'
     dependsOn 'jar'
@@ -63,4 +63,4 @@ tasks.register("integrationTest", Test) {
     useJUnitPlatform()
 }
 
-tasks.check.dependsOn integrationTest
+tasks.check.dependsOn sampleIntegrationTest
