@@ -41,8 +41,6 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 	private final ArcusSessionSerializer arcusSessionSerializer;
 
-	private final BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper = new ArcusSessionMapper();
-
 	private Duration defaultMaxInactiveInterval = Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS);
 
 	private String prefix = DEFAULT_PREFIX;
@@ -52,6 +50,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
 
 	private SessionIdGenerator sessionIdGenerator = UuidSessionIdGenerator.getInstance();
+
+	private BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper = new ArcusSessionMapper();
 
 	/**
 	 * Create a new {@link ArcusSessionRepository} instance.
@@ -187,6 +187,11 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	public void setSessionIdGenerator(SessionIdGenerator sessionIdGenerator) {
 		Assert.notNull(sessionIdGenerator, "sessionIdGenerator cannot be null");
 		this.sessionIdGenerator = sessionIdGenerator;
+	}
+
+	public void setArcusSessionMapper(BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper) {
+		Assert.notNull(arcusSessionMapper, "arcusSessionMapper cannot be null");
+		this.arcusSessionMapper = arcusSessionMapper;
 	}
 
 	/**
@@ -395,7 +400,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 				CollectionFuture<Map<Integer, CollectionOperationStatus>> future;
 				if (!toInsert.isEmpty()) {
-					future = ArcusSessionRepository.this.arcusClientPool.asyncMopPipedInsertBulk(key, toInsert, null);
+					future = ArcusSessionRepository.this.arcusClientPool.asyncMopPipedInsertBulk(key, toInsert, collectionAttributes);
 					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 					if (!CollectionUtils.isEmpty(map)) {
 						throw new ArcusSystemException("Failed to insert session data: " + map);
