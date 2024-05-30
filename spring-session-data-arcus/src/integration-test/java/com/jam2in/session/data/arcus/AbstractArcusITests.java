@@ -14,11 +14,16 @@ public abstract class AbstractArcusITests {
 
 	protected static class BaseConfig {
 		@Bean
-		ArcusClientPool arcusClientPool() {
+		DockerComposeContainer dockerComposeContainer() {
 			DockerComposeContainer arcusContainer = new DockerComposeContainer(new File("src/integration-test/resources/docker-compose.yml"))
 					.withExposedService("zoo1", 2181, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)))
 					.withExposedService("cache1", 11211, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)));
 			arcusContainer.start();
+			return arcusContainer;
+		}
+
+		@Bean
+		ArcusClientPool arcusClientPool(DockerComposeContainer dockerComposeContainer) {
 			return ArcusClient.createArcusClientPool("test", new ConnectionFactoryBuilder(), 4);
 		}
 	}
