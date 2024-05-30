@@ -254,7 +254,7 @@ class ArcusSessionRepositoryTests {
 		this.sessionRepository.save(session);
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
 		verify(this.arcusClientPool).asyncMopGet(eq(TEST_SESSION_KEY), eq(false), eq(false));
-		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), eq(null));
+		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), this.collectionAttributes.capture());
 		assertThat(this.delta.getValue()).hasSize(1); // only insert attribute2
 		verify(this.arcusClientPool).asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), this.delta.capture());
 		assertThat(this.delta.getValue()).hasSize(1); // only update lastAccessedTime
@@ -303,7 +303,7 @@ class ArcusSessionRepositoryTests {
 		this.sessionRepository.save(session);
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
 		verify(this.arcusClientPool)
-				.asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), eq(null));
+				.asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), this.collectionAttributes.capture());
 		assertThat(this.delta.getValue()).hasSize(1);
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
@@ -338,7 +338,7 @@ class ArcusSessionRepositoryTests {
 		session.setAttribute("attribute3", "value4");
 		this.sessionRepository.save(session);
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
-		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), eq(null));
+		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), this.collectionAttributes.capture());
 		assertThat(this.delta.getValue()).hasSize(2);
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
@@ -376,7 +376,7 @@ class ArcusSessionRepositoryTests {
 		session.setAttribute("attribute3", "value4");
 		this.sessionRepository.save(session);
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
-		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), eq(null));
+		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(TEST_SESSION_KEY), this.delta.capture(), this.collectionAttributes.capture());
 		assertThat(this.delta.getValue()).hasSize(2);
 		verify(this.arcusClientPool).asyncMopPipedUpdateBulk(eq(TEST_SESSION_KEY), this.delta.capture());
 		assertThat(this.delta.getValue()).hasSize(1);
