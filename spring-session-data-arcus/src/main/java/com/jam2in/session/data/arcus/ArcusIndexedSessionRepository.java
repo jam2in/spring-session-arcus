@@ -4,9 +4,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.CollectionAttributes;
 import net.spy.memcached.collection.CollectionOverflowAction;
+import net.spy.memcached.collection.CollectionResponse;
 import net.spy.memcached.internal.CollectionFuture;
 import net.spy.memcached.internal.OperationFuture;
 import net.spy.memcached.ops.CollectionOperationStatus;
+import net.spy.memcached.ops.StatusCode;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.DisposableBean;
@@ -330,14 +332,19 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		if (session == null) {
 			return;
 		}
+		cleanupPrincipalIndex(session);
+		OperationFuture<Boolean> future = this.arcusClientPool.delete(getSessionKey(sessionId));
+		getFromFuture(future);
+		handleDeleted(session);
+	}
+
+	void cleanupPrincipalIndex(ArcusSession session) {
+		String sessionId = session.getId();
 		Map<String, String> indexes = this.indexResolver.resolveIndexesFor(session);
 		String principal = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
 		if (principal != null) {
 			removeSessionIdFromIndex(getPrincipalKey(principal), sessionId);
 		}
-		OperationFuture<Boolean> future = this.arcusClientPool.delete(getSessionKey(sessionId));
-		getFromFuture(future);
-		handleDeleted(session);
 	}
 
 	@Override
@@ -363,10 +370,24 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		publishEvent(new SessionDeletedEvent(this, session));
 	}
 
+	/**
+	 * Handles the expiration of a session. Publish Expired Event and delete session and index data.
+	 *
+	 * @param sessionId the session id
+	 */
 	void handleExpired(String sessionId) {
-		ArcusSession session = findById(sessionId);
+		ArcusSession session = getSession(sessionId, true);
 		if (session != null) {
 			publishEvent(new SessionExpiredEvent(this, session));
+
+			String sessionKey = getSessionKey(sessionId);
+			OperationFuture<Boolean> future = this.arcusClientPool.delete(sessionKey);
+			Boolean succeed = getFromFuture(future);
+			if (Boolean.FALSE.equals(succeed) && !future.getStatus().getStatusCode().equals(StatusCode.ERR_NOT_FOUND)) {
+				logger.warn("Failed to delete session(" + sessionKey + ") : " + future.getStatus());
+			}
+
+			cleanupPrincipalIndex(session);
 		}
 	}
 
@@ -431,8 +452,10 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	private void removeSessionIdFromIndex(String principalArcusKey, String sessionId) {
 		CollectionFuture<Boolean> future = this.arcusClientPool.asyncSopDelete(principalArcusKey, sessionId, false);
-		//TODO: handling CollectionResponse and throw exception properly
-		getFromFuture(future);
+		Boolean succeed = getFromFuture(future);
+		if (Boolean.FALSE.equals(succeed) && !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND_ELEMENT)) {
+			logger.warn("Failed to remove session id from index(" + principalArcusKey + ") :" + future.getOperationStatus().getResponse());
+		}
 	}
 
 	/**
