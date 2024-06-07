@@ -1,11 +1,11 @@
 package com.jam2in.session.data.arcus;
 
+import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository.ArcusSession;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.CollectionAttributes;
 import net.spy.memcached.collection.CollectionOverflowAction;
 import net.spy.memcached.collection.CollectionResponse;
 import net.spy.memcached.internal.CollectionFuture;
-import net.spy.memcached.internal.OperationFuture;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.session.Session;
@@ -21,7 +21,7 @@ import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /**
- * A strategy for expiring {@link com.jam2in.session.data.arcus.ArcusIndexedSessionRepository.ArcusSession} instances.
+ * A strategy for expiring {@link ArcusSession} instances.
  * If Arcus session is expired and removed from the Arcus server,
  * {@link org.springframework.session.events.SessionExpiredEvent} cannot be published with the session information.
  * In order to ensure expired session events are processed properly, the expiration(rounded to the nearest minute) is
@@ -37,15 +37,15 @@ final class ArcusSessionExpirationPolicy {
 
 	private final UnaryOperator<String> lookupSessionKey;
 
-	private final Consumer<String> handleExpiredEvent;
+	private final Consumer<String> handleExpired;
 
 	ArcusSessionExpirationPolicy(ArcusClientPool arcusClientPool,
 								 Function<Long, String> lookupExpirationKey, UnaryOperator<String> lookupSessionKey,
-								 Consumer<String> handleExpiredEvent) {
+								 Consumer<String> handleExpired) {
 		this.arcusClientPool = arcusClientPool;
 		this.lookupExpirationKey = lookupExpirationKey;
 		this.lookupSessionKey = lookupSessionKey;
-		this.handleExpiredEvent = handleExpiredEvent;
+		this.handleExpired = handleExpired;
 	}
 
 	void onDelete(Session session) {
@@ -140,8 +140,7 @@ final class ArcusSessionExpirationPolicy {
 			Set<Object> sessionsToExpire = future.get();
 			if (!CollectionUtils.isEmpty(sessionsToExpire)) {
 				for (Object sessionId : sessionsToExpire) {
-					handleExpiredEvent.accept((String) sessionId);
-					deleteSession(getSessionKey((String) sessionId));
+					handleExpired.accept((String) sessionId);
 				}
 			}
 		} catch (ExecutionException | InterruptedException e) {
@@ -150,22 +149,6 @@ final class ArcusSessionExpirationPolicy {
 				Thread.currentThread().interrupt();
 			}
 			logger.error("Failed to get the expiration key from set", e);
-		}
-	}
-
-	private void deleteSession(String sessionKey) {
-		OperationFuture<Boolean> deleteFuture = arcusClientPool.delete(sessionKey);
-		try {
-			Boolean b = deleteFuture.get();
-			if (Boolean.FALSE.equals(b)) {
-				logger.error("Failed to delete session: " + sessionKey);
-			}
-		} catch (ExecutionException | InterruptedException e) {
-			deleteFuture.cancel(true);
-			if (e instanceof InterruptedException) {
-				Thread.currentThread().interrupt();
-			}
-			logger.error("Failed to delete session: " + sessionKey, e);
 		}
 	}
 
