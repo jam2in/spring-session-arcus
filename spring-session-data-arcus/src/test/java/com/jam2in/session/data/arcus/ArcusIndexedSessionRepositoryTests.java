@@ -272,7 +272,7 @@ class ArcusIndexedSessionRepositoryTests {
 
 		this.arcusRepository.save(session);
 
-		verify(this.arcusClientPool, times(1)).asyncMopPipedInsertBulk(anyString(), this.delta.capture(), eq(null));
+		verify(this.arcusClientPool, times(1)).asyncMopPipedInsertBulk(anyString(), this.delta.capture(), this.collectionAttributes.capture());
 		assertThat(this.delta.getValue()).isEqualTo(map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
 				arcusSessionSerializer.toJson(session.getAttribute(attrName))));
 	}

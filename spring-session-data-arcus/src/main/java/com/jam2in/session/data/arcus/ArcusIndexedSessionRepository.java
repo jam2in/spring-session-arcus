@@ -406,6 +406,13 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	}
 
 	/**
+	 * @return the {@link net.spy.memcached.ArcusClientPool} used for sessions.
+	 */
+	public ArcusClientPool getArcusClientPool() {
+		return this.arcusClientPool;
+	}
+
+	/**
 	 * Gets the Hash key for this session by prefixing it appropriately.
 	 *
 	 * @param sessionId the session id
@@ -448,6 +455,11 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	public void setSessionIdGenerator(SessionIdGenerator sessionIdGenerator) {
 		Assert.notNull(sessionIdGenerator, "sessionIdGenerator cannot be null");
 		this.sessionIdGenerator = sessionIdGenerator;
+	}
+
+	public void setArcusSessionMapper(BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper) {
+		Assert.notNull(arcusSessionMapper, "arcusSessionMapper cannot be null");
+		this.arcusSessionMapper = arcusSessionMapper;
 	}
 
 	private void removeSessionIdFromIndex(String principalArcusKey, String sessionId) {
@@ -591,6 +603,9 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 				String sessionIdKey = getSessionKey(getId());
 
 				Map<String, Object> originalSession = getOriginalSession(originalSessionIdKey);
+				if (originalSession == null) {
+					return;
+				}
 
 				// save changed session and remove original session
 				CollectionAttributes collectionAttributes = new CollectionAttributes();
@@ -617,12 +632,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			CollectionFuture<Map<String, Object>> future = ArcusIndexedSessionRepository.this
 					.arcusClientPool.asyncMopGet(originalSessionIdKey, false, false);
 
-			Map<String, Object> originalSession = getFromFuture(future);
-			if (originalSession == null) {
-				throw new ArcusSystemException("no session data from session id: " + this.originalSessionId);
-			}
-
-			return originalSession;
+			return getFromFuture(future);
 		}
 
 		private void saveChangedSession(String sessionIdKey, Map<String, Object> originalSession,
@@ -682,7 +692,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 				CollectionFuture<Map<Integer, CollectionOperationStatus>> future;
 				if (!toInsert.isEmpty()) {
-					future = ArcusIndexedSessionRepository.this.arcusClientPool.asyncMopPipedInsertBulk(key, toInsert, null);
+					future = ArcusIndexedSessionRepository.this.arcusClientPool.asyncMopPipedInsertBulk(key, toInsert, collectionAttributes);
 					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 					if (!CollectionUtils.isEmpty(map)) {
 						throw new ArcusSystemException("Failed to insert session data: " + map);
