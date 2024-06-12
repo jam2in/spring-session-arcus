@@ -322,7 +322,9 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			return null;
 		}
 
-		return new ArcusSession(loaded, false);
+		ArcusSession arcusSession = new ArcusSession(loaded, false);
+		arcusSession.originalLastAccessTime = loaded.getLastAccessedTime();
+		return arcusSession;
 	}
 
 	@Override

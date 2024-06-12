@@ -106,7 +106,9 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		assertThat(this.repository.findById(toSave.getId())).isNull();
 		assertThat(this.registry.<SessionDestroyedEvent>getEvent(toSave.getId()))
 				.isInstanceOf(SessionDestroyedEvent.class);
-		assertThat(this.arcusClientPool.asyncSopGet(usernameSessionKey, 0, false, false).get()).doesNotContain(toSave.getId());
+		assertThat(this.repository.findByIndexNameAndIndexValue(
+				FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, usernameSessionKey).keySet())
+				.doesNotContain(toSave.getId());
 
 		assertThat(this.registry.getEvent(toSave.getId()).getSession().<String>getAttribute(expectedAttributeName))
 				.isEqualTo(expectedAttributeValue);
@@ -463,7 +465,7 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 
 		this.repository.handleExpired(changeSessionId);
 
-		assertThat(this.arcusClientPool.asyncSopGet(usernameSessionKey, 0, false, false).get()).isEmpty();
+		assertThat(this.repository.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, usernameSessionKey)).isEmpty();
 	}
 
 	@Test
