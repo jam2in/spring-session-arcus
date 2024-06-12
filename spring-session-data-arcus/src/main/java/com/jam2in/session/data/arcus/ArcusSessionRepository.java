@@ -3,6 +3,7 @@ package com.jam2in.session.data.arcus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.CollectionAttributes;
+import net.spy.memcached.collection.CollectionOverflowAction;
 import net.spy.memcached.internal.CollectionFuture;
 import net.spy.memcached.internal.OperationFuture;
 import net.spy.memcached.ops.CollectionOperationStatus;
@@ -327,6 +328,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 					int expireTime = (int) (Instant.ofEpochMilli(getLastAccessedTime().toEpochMilli())
 							.plusSeconds(getMaxInactiveInterval().getSeconds()).toEpochMilli() / 1000);
 					collectionAttributes.setExpireTime(expireTime);
+					collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
 					saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
 					deleteOldSession(originalSessionIdKey);
 				}
@@ -375,6 +377,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			CollectionAttributes collectionAttributes = new CollectionAttributes();
 			collectionAttributes.setExpireTime((int) getLastAccessedTime()
 					.plusSeconds(getMaxInactiveInterval().getSeconds()).getEpochSecond());
+			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			if (CollectionUtils.isEmpty(session)) {
