@@ -416,7 +416,7 @@ class ArcusIndexedSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopGet(eq(getKey(sessionId)), eq(false), eq(false))).willReturn(getFuture);
 		given(this.arcusClientPool.asyncSopGet(anyString(), eq(0), eq(false), eq(false)))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(Set.of(sessionId)), 0));
-		given(this.arcusClientPool.asyncSopDelete(anyString(), anyString(), eq(false)))
+		given(this.arcusClientPool.asyncSopDelete(anyString(), anyString(), eq(true)))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		assertThat(this.arcusRepository
@@ -510,7 +510,7 @@ class ArcusIndexedSessionRepositoryTests {
 
 	@Test
 	void deleteWithIndex() {
-		given(this.arcusClientPool.asyncSopDelete(anyString(), anyString(), eq(false)))
+		given(this.arcusClientPool.asyncSopDelete(anyString(), anyString(), eq(true)))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		String attrName = "attrName";
@@ -537,7 +537,7 @@ class ArcusIndexedSessionRepositoryTests {
 		this.arcusRepository.deleteById(id);
 
 		verify(this.arcusClientPool, atLeastOnce()).delete(getKey(id));
-		verify(this.arcusClientPool, times(1)).asyncSopDelete(anyString(), eq(id), eq(false));
+		verify(this.arcusClientPool, times(1)).asyncSopDelete(anyString(), eq(id), eq(true));
 	}
 
 	@Test

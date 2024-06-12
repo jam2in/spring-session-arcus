@@ -276,13 +276,12 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	private void removeSessionIdsFromIndex(String principalKey, List<String> invalidSessionIds) {
 		Map<String, CollectionFuture<Boolean>> map = new HashMap<>(invalidSessionIds.size());
 		for (String sessionId : invalidSessionIds) {
-			map.put(sessionId, this.arcusClientPool.asyncSopDelete(principalKey, sessionId, false));
+			map.put(sessionId, this.arcusClientPool.asyncSopDelete(principalKey, sessionId, true));
 		}
 
 		Map<String, Throwable> throwableMap = new LinkedHashMap<>();
 		for (Map.Entry<String, CollectionFuture<Boolean>> entry : map.entrySet()) {
 			try {
-				//TODO: handling CollectionResponse and throw exception properly
 				getFromFuture(entry.getValue());
 			} catch (Exception e) {
 				throwableMap.put(entry.getKey(), e);
@@ -463,7 +462,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	}
 
 	private void removeSessionIdFromIndex(String principalArcusKey, String sessionId) {
-		CollectionFuture<Boolean> future = this.arcusClientPool.asyncSopDelete(principalArcusKey, sessionId, false);
+		CollectionFuture<Boolean> future = this.arcusClientPool.asyncSopDelete(principalArcusKey, sessionId, true);
 		Boolean succeed = getFromFuture(future);
 		if (Boolean.FALSE.equals(succeed) && !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND_ELEMENT)) {
 			logger.warn("Failed to remove session id from index(" + principalArcusKey + ") :" + future.getOperationStatus().getResponse());
