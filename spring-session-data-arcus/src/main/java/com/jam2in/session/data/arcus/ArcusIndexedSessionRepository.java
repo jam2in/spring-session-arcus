@@ -2,23 +2,18 @@ package com.jam2in.session.data.arcus;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.collection.Attributes;
+import net.spy.memcached.collection.ByteArrayBKey;
 import net.spy.memcached.collection.CollectionAttributes;
 import net.spy.memcached.collection.CollectionOverflowAction;
 import net.spy.memcached.collection.CollectionResponse;
+import net.spy.memcached.collection.Element;
+import net.spy.memcached.collection.ElementFlagFilter;
 import net.spy.memcached.internal.CollectionFuture;
 import net.spy.memcached.internal.OperationFuture;
 import net.spy.memcached.ops.CollectionOperationStatus;
-import net.spy.memcached.ops.StatusCode;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
-import org.springframework.beans.factory.DisposableBean;
-import org.springframework.beans.factory.InitializingBean;
-import org.springframework.context.ApplicationEvent;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.scheduling.concurrent.ThreadPoolTaskScheduler;
-import org.springframework.scheduling.support.CronExpression;
-import org.springframework.scheduling.support.CronTrigger;
 import org.springframework.session.DelegatingIndexResolver;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.FlushMode;
@@ -29,15 +24,19 @@ import org.springframework.session.SaveMode;
 import org.springframework.session.Session;
 import org.springframework.session.SessionIdGenerator;
 import org.springframework.session.UuidSessionIdGenerator;
-import org.springframework.session.events.SessionCreatedEvent;
-import org.springframework.session.events.SessionDeletedEvent;
-import org.springframework.session.events.SessionExpiredEvent;
 import org.springframework.util.Assert;
 import org.springframework.util.CollectionUtils;
 
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -47,40 +46,32 @@ import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.function.BiFunction;
+import java.util.stream.Collectors;
 
-public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepository<ArcusIndexedSessionRepository.ArcusSession>, InitializingBean, DisposableBean {
+public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepository<ArcusIndexedSessionRepository.ArcusSession> {
 
 	private static final Log logger = LogFactory.getLog(ArcusIndexedSessionRepository.class);
 
 	private static final String SPRING_SECURITY_CONTEXT = "SPRING_SECURITY_CONTEXT";
 
-	private static final Long PRINCIPAL_SET_SIZE = 4000L;
+	private static final Long PRINCIPAL_BTREE_SIZE = 4000L;
 
+	private static final int ADDITIONAL_INDEX_EXPTIME = 300;
 	/**
 	 * The default prefix for each key used by the sessions.
 	 */
 	public static final String DEFAULT_PREFIX = "spring_session";
 
-	/**
-	 * The default cron expression used for expired session cleanup job.
-	 */
-	public static final String DEFAULT_CLEANUP_CRON = "0 * * * * *";
-
 	private final ArcusClientPool arcusClientPool;
 
 	private final ArcusSessionSerializer arcusSessionSerializer;
 
-	private final ArcusSessionExpirationPolicy expirationPolicy;
-
 	/**
 	 * The prefix for every key used by Spring Session in Arcus.
 	 * Does not contain colon (":") at the end. It will be added when getting the session key
-	 * by {@link com.jam2in.session.data.arcus.ArcusIndexedSessionRepository#getSessionKey(String)}.
+	 * by {@link ArcusIndexedSessionRepository#getSessionKey(String)}.
 	 */
 	private String prefix = DEFAULT_PREFIX;
-
-	private ApplicationEventPublisher eventPublisher = event -> {
-	};
 
 	private Duration defaultMaxInactiveInterval = Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS);
 
@@ -90,13 +81,17 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
 
-	private String cleanupCron = DEFAULT_CLEANUP_CRON;
-
-	private ThreadPoolTaskScheduler taskScheduler;
-
 	private SessionIdGenerator sessionIdGenerator = UuidSessionIdGenerator.getInstance();
 
 	private BiFunction<String, Map<String, Object>, MapSession> arcusSessionMapper = new ArcusSessionMapper();
+
+	final byte[] startByteBkey = {0};
+
+	final byte[] endByteBkey = new byte[31];
+
+	final byte[] maxEFlag = new byte[31];
+
+	private final MessageDigest messageDigest;
 
 	/**
 	 * Creates a new instance. For an example, refer to the class level javadoc.
@@ -111,48 +106,18 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			objectMapper = new ObjectMapper();
 		}
 		this.arcusSessionSerializer = new ArcusSessionSerializer(objectMapper);
-		this.expirationPolicy = new ArcusSessionExpirationPolicy(arcusClientPool,
-				this::getExpirationsKey, this::getSessionKey, this::handleExpired);
-	}
-
-	@Override
-	public void afterPropertiesSet() {
-		if (!Scheduled.CRON_DISABLED.equals(this.cleanupCron)) {
-			this.taskScheduler = createTaskScheduler();
-			this.taskScheduler.initialize();
-			this.taskScheduler.schedule(this::cleanupExpiredSessions, new CronTrigger(this.cleanupCron));
+		Arrays.fill(endByteBkey, (byte) 0xFF);
+		Arrays.fill(maxEFlag, (byte) 0xFF);
+		try {
+			this.messageDigest = MessageDigest.getInstance("SHA-224");
+		} catch (NoSuchAlgorithmException e) {
+			throw new IllegalStateException("No SHA-224 algorithm found", e);
 		}
-	}
-
-	private ThreadPoolTaskScheduler createTaskScheduler() {
-		ThreadPoolTaskScheduler taskScheduler = new ThreadPoolTaskScheduler();
-		taskScheduler.setThreadNamePrefix("spring-session-");
-		return taskScheduler;
-	}
-
-	@Override
-	public void destroy() {
-		if (this.taskScheduler != null) {
-			this.taskScheduler.destroy();
-		}
-	}
-
-	/**
-	 * Sets the {@link ApplicationEventPublisher} that is used to publish
-	 * {@link org.springframework.session.events.SessionDestroyedEvent}. The default is to not publish a
-	 * {@link org.springframework.session.events.SessionDestroyedEvent}.
-	 *
-	 * @param applicationEventPublisher the {@link ApplicationEventPublisher} that is used
-	 *                                  to publish {@link org.springframework.session.events.SessionDestroyedEvent}. Cannot be null.
-	 */
-	public void setApplicationEventPublisher(ApplicationEventPublisher applicationEventPublisher) {
-		Assert.notNull(applicationEventPublisher, "applicationEventPublisher cannot be null");
-		this.eventPublisher = applicationEventPublisher;
 	}
 
 	/**
 	 * Set the maximum inactive interval in seconds between requests before newly created
-	 * sessions will be invalidated. A negative time indicates that the session will never
+	 * sessions will be invalidated. 0 or negative indicates that the session will never
 	 * time out. The default is 30 minutes.
 	 *
 	 * @param defaultMaxInactiveInterval the default maxInactiveInterval
@@ -192,21 +157,6 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		this.saveMode = saveMode;
 	}
 
-	/**
-	 * Set the cleanup cron expression.
-	 *
-	 * @param cleanupCron the cleanup cron expression
-	 * @see CronExpression
-	 * @see Scheduled#CRON_DISABLED
-	 */
-	public void setCleanupCron(String cleanupCron) {
-		Assert.notNull(cleanupCron, "cleanupCron must not be null");
-		if (!Scheduled.CRON_DISABLED.equals(cleanupCron)) {
-			Assert.isTrue(CronExpression.isValidExpression(cleanupCron), "cleanupCron must be valid");
-		}
-		this.cleanupCron = cleanupCron;
-	}
-
 	@Override
 	public void save(ArcusSession session) {
 		session.save();
@@ -214,32 +164,59 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	@Override
 	public ArcusSession findById(String id) {
-		return getSession(id, false);
+		ArcusSession session = getSession(id, false);
+		if (session == null) {
+			return null;
+		}
+
+		String principalName = session.getAttribute(PRINCIPAL_NAME_INDEX_NAME);
+		if (principalName != null) {
+			addSessionIdToIndex(principalName, session.getId(), session.getMaxInactiveInterval());
+			deleteInvalidSessionIDs(principalName);
+		}
+
+		return session;
+	}
+
+	private void deleteInvalidSessionIDs(String indexBTreeKey) {
+		byte[] now = getEFlag(LocalDateTime.now(ZoneOffset.UTC));
+		ElementFlagFilter eFlagFilter = new ElementFlagFilter(ElementFlagFilter.CompOperands.LessThan, now);
+		CollectionFuture<Boolean> future = arcusClientPool
+				.asyncBopDelete(indexBTreeKey, startByteBkey, endByteBkey, eFlagFilter, 0, true);
+		Boolean succeed = getFromFuture(future);
+		if (Boolean.FALSE.equals(succeed) && !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND_ELEMENT)) {
+			logger.error("Failed to delete invalid session ids in index btree(" + indexBTreeKey + ")");
+		}
 	}
 
 	@Override
 	public Map<String, ArcusSession> findByIndexNameAndIndexValue(String indexName, String indexValue) {
-		if (!PRINCIPAL_NAME_INDEX_NAME.equals(indexName)) {
+		if (!PRINCIPAL_NAME_INDEX_NAME.equals(indexName) || indexValue == null) {
 			return Collections.emptyMap();
 		}
 
-		String principalKey = getPrincipalKey(indexValue);
-		CollectionFuture<Set<Object>> future = this.arcusClientPool.asyncSopGet(principalKey, 0, false, false);
+		deleteInvalidSessionIDs(indexValue);
 
-		Set<Object> sessionIds = getFromFuture(future);
-		if (sessionIds == null) {
+		String principalArcusKey = getPrincipalKey(indexValue);
+		CollectionFuture<Map<ByteArrayBKey, Element<Object>>> future = this.arcusClientPool
+				.asyncBopGet(principalArcusKey, startByteBkey, endByteBkey, null, 0, 0, false, false);
+
+		Map<ByteArrayBKey, Element<Object>> map = getFromFuture(future);
+		if (CollectionUtils.isEmpty(map)) {
 			return Collections.emptyMap();
 		}
+		Set<String> sessionIds = map.values()
+				.stream().map(element -> (String) element.getValue())
+				.collect(Collectors.toSet());
 
-		return findByIds(sessionIds, principalKey);
+		return findByIds(sessionIds, principalArcusKey);
 	}
 
-	private Map<String, ArcusSession> findByIds(Set<Object> sessionIds, String principalKey) {
+	private Map<String, ArcusSession> findByIds(Set<String> sessionIds, String principalArcusKey) {
 		Map<String, ArcusSession> map = new HashMap<>(sessionIds.size());
 		Map<String, CollectionFuture<Map<String, Object>>> futures = new HashMap<>(sessionIds.size());
 
-		for (Object id : sessionIds) {
-			String sessionId = (String) id;
+		for (String sessionId : sessionIds) {
 			String key = getSessionKey(sessionId);
 			futures.put(sessionId, this.arcusClientPool.asyncMopGet(key, false, false));
 		}
@@ -269,14 +246,14 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			throw new CompositeException("failed to get all sessions by index", throwableMap);
 		}
 
-		removeSessionIdsFromIndex(principalKey, invalidSessionIds);
+		removeSessionIdsFromIndex(principalArcusKey, invalidSessionIds);
 		return map;
 	}
 
 	private void removeSessionIdsFromIndex(String principalKey, List<String> invalidSessionIds) {
 		Map<String, CollectionFuture<Boolean>> map = new HashMap<>(invalidSessionIds.size());
 		for (String sessionId : invalidSessionIds) {
-			map.put(sessionId, this.arcusClientPool.asyncSopDelete(principalKey, sessionId, true));
+			map.put(sessionId, this.arcusClientPool.asyncBopDelete(principalKey, getBkey(sessionId), null, true));
 		}
 
 		Map<String, Throwable> throwableMap = new LinkedHashMap<>();
@@ -333,19 +310,14 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		if (session == null) {
 			return;
 		}
-		cleanupPrincipalIndex(session);
+
+		Map<String, String> indexes = this.indexResolver.resolveIndexesFor(session);
+		String principalName = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
+		if (principalName != null) {
+			removeSessionIdFromIndex(principalName, sessionId);
+		}
 		OperationFuture<Boolean> future = this.arcusClientPool.delete(getSessionKey(sessionId));
 		getFromFuture(future);
-		handleDeleted(session);
-	}
-
-	void cleanupPrincipalIndex(ArcusSession session) {
-		String sessionId = session.getId();
-		Map<String, String> indexes = this.indexResolver.resolveIndexesFor(session);
-		String principal = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
-		if (principal != null) {
-			removeSessionIdFromIndex(getPrincipalKey(principal), sessionId);
-		}
 	}
 
 	@Override
@@ -354,50 +326,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		cached.setMaxInactiveInterval(this.defaultMaxInactiveInterval);
 		ArcusSession session = new ArcusSession(cached, true);
 		session.flushImmediateIfNecessary();
-		handleCreated(session);
 		return session;
-	}
-
-	public void cleanupExpiredSessions() {
-		logger.debug("cleanup start");
-		this.expirationPolicy.cleanExpiredSessions();
-	}
-
-	private void handleCreated(ArcusSession session) {
-		publishEvent(new SessionCreatedEvent(this, session));
-	}
-
-	private void handleDeleted(ArcusSession session) {
-		publishEvent(new SessionDeletedEvent(this, session));
-	}
-
-	/**
-	 * Handles the expiration of a session. Publish Expired Event and delete session and index data.
-	 *
-	 * @param sessionId the session id
-	 */
-	void handleExpired(String sessionId) {
-		ArcusSession session = getSession(sessionId, true);
-		if (session != null) {
-			publishEvent(new SessionExpiredEvent(this, session));
-
-			String sessionKey = getSessionKey(sessionId);
-			OperationFuture<Boolean> future = this.arcusClientPool.delete(sessionKey);
-			Boolean succeed = getFromFuture(future);
-			if (Boolean.FALSE.equals(succeed) && !future.getStatus().getStatusCode().equals(StatusCode.ERR_NOT_FOUND)) {
-				logger.warn("Failed to delete session(" + sessionKey + ") : " + future.getStatus());
-			}
-
-			cleanupPrincipalIndex(session);
-		}
-	}
-
-	private void publishEvent(ApplicationEvent event) {
-		try {
-			this.eventPublisher.publishEvent(event);
-		} catch (Exception ex) {
-			logger.error("Error publishing " + event + ".", ex);
-		}
 	}
 
 	public void setArcusKeyPrefix(String prefix) {
@@ -421,10 +350,6 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	 */
 	String getSessionKey(String sessionId) {
 		return this.prefix + "_sessions:" + sessionId;
-	}
-
-	String getExpirationsKey(long expiration) {
-		return this.prefix + "_expirations:" + expiration;
 	}
 
 	/**
@@ -463,8 +388,58 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		this.arcusSessionMapper = arcusSessionMapper;
 	}
 
-	private void removeSessionIdFromIndex(String principalArcusKey, String sessionId) {
-		CollectionFuture<Boolean> future = this.arcusClientPool.asyncSopDelete(principalArcusKey, sessionId, true);
+	/**
+	 * add session id into index btree and set expiration time of index btree as session expiration time + 5 minutes
+	 */
+	private void addSessionIdToIndex(String principalName, String sessionId, Duration maxInactiveInterval) {
+		String principalArcusKey = getPrincipalKey(principalName);
+		// get origin expiration unix time of index btree
+		CollectionFuture<CollectionAttributes> future = ArcusIndexedSessionRepository.this.arcusClientPool
+				.asyncGetAttr(principalArcusKey);
+		CollectionAttributes attributes = getFromFuture(future);
+
+		// upsert this session id into the index btree
+		int indexExpireTime;
+		byte[] eFlag;
+		if (maxInactiveInterval.getSeconds() < 0) {
+			// should not expire the element and the index tree
+			indexExpireTime = 0;
+			eFlag = maxEFlag;
+		} else {
+			LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
+					.plusSeconds(maxInactiveInterval.getSeconds());
+			eFlag = getEFlag(sessionExpireTime);
+			indexExpireTime = (int) sessionExpireTime.plusSeconds(ADDITIONAL_INDEX_EXPTIME)
+					.toEpochSecond(ZoneOffset.UTC);
+		}
+
+		CollectionFuture<Boolean> upsertFuture = ArcusIndexedSessionRepository.this.arcusClientPool
+				.asyncBopUpsert(principalArcusKey, getBkey(sessionId), eFlag, sessionId,
+						new CollectionAttributes(indexExpireTime, PRINCIPAL_BTREE_SIZE, CollectionOverflowAction.error));
+		Boolean succeed = getFromFuture(upsertFuture);
+		if (Boolean.FALSE.equals(succeed)) {
+			throw new ArcusSystemException("Failed to add or update session id(" + sessionId
+					+ ") into index btree(" + principalArcusKey + "): " + upsertFuture.getOperationStatus());
+		}
+
+		// update expiration time only if index btree already exists before upsert
+		// and new expiration time is longer than origin.
+		if (attributes != null && attributes.getExpireTime() != 0
+				&& attributes.getExpireTime() < maxInactiveInterval.plusSeconds(ADDITIONAL_INDEX_EXPTIME).getSeconds()) {
+			CollectionFuture<Boolean> setAttrFuture = ArcusIndexedSessionRepository.this.arcusClientPool
+					.asyncSetAttr(principalArcusKey, new Attributes(indexExpireTime));
+			succeed = getFromFuture(setAttrFuture);
+			if (Boolean.FALSE.equals(succeed)) {
+				throw new ArcusSystemException("Failed to update new expire time(" + indexExpireTime
+						+ ") for index btree(" + principalArcusKey + "): " + setAttrFuture.getOperationStatus());
+			}
+		}
+	}
+
+	private void removeSessionIdFromIndex(String principalName, String sessionId) {
+		String principalArcusKey = getPrincipalKey(principalName);
+		CollectionFuture<Boolean> future = this.arcusClientPool
+				.asyncBopDelete(principalArcusKey, getBkey(sessionId), null, true);
 		Boolean succeed = getFromFuture(future);
 		if (Boolean.FALSE.equals(succeed) && !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND_ELEMENT)) {
 			logger.warn("Failed to remove session id from index(" + principalArcusKey + ") :" + future.getOperationStatus().getResponse());
@@ -609,17 +584,18 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 				}
 
 				// save changed session and remove original session
+				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
+						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
 				CollectionAttributes collectionAttributes = new CollectionAttributes();
-				collectionAttributes.setExpireTime((int) defaultMaxInactiveInterval.plusMinutes(5).getSeconds());
+				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
 				collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
 				saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
 				removeOriginSession(originalSessionIdKey);
 
-				// save new index and remove old index
+				// save new session id and remove old session id in the index btree
 				if (this.originalPrincipalName != null) {
-					String originalPrincipalArcusKey = getPrincipalKey(this.originalPrincipalName);
-					addSessionIdToIndex(originalPrincipalArcusKey, getId());
-					removeSessionIdFromIndex(originalPrincipalArcusKey, this.originalSessionId);
+					addSessionIdToIndex(this.originalPrincipalName, getId(), getMaxInactiveInterval());
+					removeSessionIdFromIndex(this.originalPrincipalName, this.originalSessionId);
 				}
 			}
 			this.originalSessionId = getId();
@@ -649,12 +625,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		}
 
 		private void removeOriginSession(String originalSessionIdKey) {
-			OperationFuture<Boolean> future = ArcusIndexedSessionRepository.this.arcusClientPool.delete(originalSessionIdKey);
-
-			Boolean succeed = getFromFuture(future);
-			if (Boolean.FALSE.equals(succeed)) {
-				throw new ArcusSystemException("Failed to remove original session: " + originalSessionIdKey);
-			}
+			getFromFuture(ArcusIndexedSessionRepository.this.arcusClientPool.delete(originalSessionIdKey));
 		}
 
 		private void saveDelta() {
@@ -663,15 +634,21 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			}
 			String sessionId = getId();
 			CollectionAttributes collectionAttributes = new CollectionAttributes();
-			collectionAttributes.setExpireTime((int) getMaxInactiveInterval().plusMinutes(5).getSeconds());
 			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
+			if (getMaxInactiveInterval().isNegative()) {
+				collectionAttributes.setExpireTime(0);
+			} else {
+				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
+						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
+				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
+			}
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			String key = getSessionKey(sessionId);
 			Map<String, Object> session = getSession(key);
 
+			// if there's no session yet, create new session
 			if (CollectionUtils.isEmpty(session)) {
-				// if there's no session yet, create new session
 				CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
 						arcusClientPool.asyncMopPipedInsertBulk(key, deltaMap, collectionAttributes);
 
@@ -721,35 +698,37 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			String securityPrincipalSessionKey = getSessionAttrNameKey(SPRING_SECURITY_CONTEXT);
 			if (this.delta.containsKey(principalSessionKey) || this.delta.containsKey(securityPrincipalSessionKey)) {
 				if (this.originalPrincipalName != null) {
-					String originalPrincipalArcusKey = getPrincipalKey(this.originalPrincipalName);
-					removeSessionIdFromIndex(originalPrincipalArcusKey, sessionId);
+					removeSessionIdFromIndex(this.originalPrincipalName, sessionId);
 				}
 				Map<String, String> indexes = ArcusIndexedSessionRepository.this.indexResolver.resolveIndexesFor(this);
-				String principal = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
-				this.originalPrincipalName = principal;
-				if (principal != null) {
-					String principalArcusKey = getPrincipalKey(principal);
-					addSessionIdToIndex(principalArcusKey, sessionId);
+				String principalName = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
+				this.originalPrincipalName = principalName;
+				if (principalName != null) {
+					addSessionIdToIndex(principalName, sessionId, getMaxInactiveInterval());
 				}
 			}
 
 			this.delta.clear();
-			Long originalExpiration = (this.originalLastAccessTime != null)
-					? this.originalLastAccessTime.plus(getMaxInactiveInterval()).toEpochMilli() : null;
-			ArcusIndexedSessionRepository.this.expirationPolicy.onExpirationUpdated(originalExpiration, this);
 		}
+	}
 
-		private void addSessionIdToIndex(String principalArcusKey, String sessionId) {
-			// TODO: default collection size should be larger
-			CollectionFuture<Boolean> future = ArcusIndexedSessionRepository.this.arcusClientPool
-					.asyncSopInsert(principalArcusKey, sessionId,
-							new CollectionAttributes(0, PRINCIPAL_SET_SIZE, CollectionOverflowAction.error));
-
-			Boolean succeed = getFromFuture(future);
-			if (Boolean.FALSE.equals(succeed)) {
-				throw new ArcusSystemException("Failed to add session id to principal index");
-			}
+	/**
+	 * convert sessionId string into byte array
+	 */
+	byte[] getBkey(String sessionId) {
+		try {
+			MessageDigest md = (MessageDigest) messageDigest.clone();
+			md.update(sessionId.getBytes(StandardCharsets.UTF_8));
+			return md.digest();
+		} catch (CloneNotSupportedException e) {
+			throw new IllegalStateException("Failed to clone message digest", e);
 		}
+	}
+
+	byte[] getEFlag(LocalDateTime localDateTime) {
+		ByteBuffer byteBuffer = ByteBuffer.allocate(8);
+		byteBuffer.putLong(localDateTime.toEpochSecond(ZoneOffset.UTC));
+		return byteBuffer.array();
 	}
 
 	static <T> T getFromFuture(Future<T> future) {
