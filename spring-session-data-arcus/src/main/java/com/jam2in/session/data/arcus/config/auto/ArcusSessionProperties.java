@@ -26,12 +26,6 @@ public class ArcusSessionProperties {
 	private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
 
 	/**
-	 * Cron expression for expired session cleanup job. Only supported when
-	 * repository-type is set to INDEXED.
-	 */
-	private String cleanupCron;
-
-	/**
 	 * Type of Arcus session repository to configure.
 	 */
 	private RepositoryType repositoryType = RepositoryType.DEFAULT;
@@ -58,14 +52,6 @@ public class ArcusSessionProperties {
 
 	public void setSaveMode(SaveMode saveMode) {
 		this.saveMode = saveMode;
-	}
-
-	public String getCleanupCron() {
-		return this.cleanupCron;
-	}
-
-	public void setCleanupCron(String cleanupCron) {
-		this.cleanupCron = cleanupCron;
 	}
 
 	public RepositoryType getRepositoryType() {

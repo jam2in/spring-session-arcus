@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.session.SessionAutoConfiguration;
 import org.springframework.boot.autoconfigure.web.ServerProperties;
-import org.springframework.boot.context.properties.source.InvalidConfigurationPropertyValueException;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.assertj.AssertableWebApplicationContext;
 import org.springframework.boot.test.context.runner.ContextConsumer;
@@ -22,7 +21,6 @@ import org.springframework.session.FlushMode;
 import org.springframework.session.SaveMode;
 import org.springframework.session.SessionRepository;
 import org.springframework.session.config.SessionRepositoryCustomizer;
-import org.springframework.session.data.redis.RedisIndexedSessionRepository;
 import org.springframework.session.data.redis.RedisSessionRepository;
 import org.springframework.session.web.http.SessionRepositoryFilter;
 import org.testcontainers.containers.DockerComposeContainer;
@@ -54,18 +52,6 @@ class ArcusSessionAutoConfigurationTests {
 				.withUserConfiguration(ArcusConfiguration.class)
 				.run(validateSpringSessionUsesDefaultArcus("spring_session", FlushMode.ON_SAVE,
 						SaveMode.ON_SET_ATTRIBUTE));
-	}
-
-	@Test
-	void invalidConfigurationPropertyValueWhenDefaultConfigIsUsedWithCustomCronCleanup() {
-		this.contextRunner
-				.withUserConfiguration(ArcusConfiguration.class)
-				.withPropertyValues("spring.session.arcus.cleanup-cron=0 0 * * * *")
-				.run((context) -> {
-					assertThat(context).hasFailed();
-					assertThat(context.getStartupFailure())
-							.hasRootCauseExactlyInstanceOf(InvalidConfigurationPropertyValueException.class);
-				});
 	}
 
 	@Test
@@ -102,19 +88,16 @@ class ArcusSessionAutoConfigurationTests {
 		this.contextRunner
 				.withPropertyValues("spring.session.arcus.repository-type=indexed")
 				.withUserConfiguration(ArcusConfiguration.class)
-				.run(validateSpringSessionUsesIndexedArcus("spring_session", FlushMode.ON_SAVE, SaveMode.ON_SET_ATTRIBUTE,
-						"0 * * * * *"));
+				.run(validateSpringSessionUsesIndexedArcus("spring_session", FlushMode.ON_SAVE, SaveMode.ON_SET_ATTRIBUTE));
 	}
 
 	@Test
 	void indexedArcusSessionStoreWithCustomizations() {
 		this.contextRunner
 				.withPropertyValues("spring.session.arcus.repository-type=indexed", "spring.session.arcus.prefix=foo",
-						"spring.session.arcus.flush-mode=immediate", "spring.session.arcus.save-mode=on-get-attribute",
-						"spring.session.arcus.cleanup-cron=0 0 12 * * *")
+						"spring.session.arcus.flush-mode=immediate", "spring.session.arcus.save-mode=on-get-attribute")
 				.withUserConfiguration(ArcusConfiguration.class)
-				.run(validateSpringSessionUsesIndexedArcus("foo", FlushMode.IMMEDIATE, SaveMode.ON_GET_ATTRIBUTE,
-						"0 0 12 * * *"));
+				.run(validateSpringSessionUsesIndexedArcus("foo", FlushMode.IMMEDIATE, SaveMode.ON_GET_ATTRIBUTE));
 	}
 
 	@Test
@@ -154,8 +137,9 @@ class ArcusSessionAutoConfigurationTests {
 	}
 
 	private ContextConsumer<AssertableWebApplicationContext> validateSpringSessionUsesIndexedArcus(String prefix,
-																								   FlushMode flushMode, SaveMode saveMode, String cleanupCron) {
-		return (context) -> {
+																								   FlushMode flushMode,
+																								   SaveMode saveMode) {
+		return context -> {
 			ArcusIndexedSessionRepository repository = validateSessionRepository(context,
 					ArcusIndexedSessionRepository.class);
 			assertThat(repository).hasFieldOrPropertyWithValue("defaultMaxInactiveInterval",
@@ -163,7 +147,6 @@ class ArcusSessionAutoConfigurationTests {
 			assertThat(repository).hasFieldOrPropertyWithValue("prefix", prefix);
 			assertThat(repository).hasFieldOrPropertyWithValue("flushMode", flushMode);
 			assertThat(repository).hasFieldOrPropertyWithValue("saveMode", saveMode);
-			assertThat(repository).hasFieldOrPropertyWithValue("cleanupCron", cleanupCron);
 		};
 	}
 

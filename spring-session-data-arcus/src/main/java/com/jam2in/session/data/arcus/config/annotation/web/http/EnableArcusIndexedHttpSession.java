@@ -31,7 +31,8 @@ public @interface EnableArcusIndexedHttpSession {
 
 	/**
 	 * The session timeout in seconds. By default, it is set to 1800 seconds (30 minutes).
-	 * This should be a non-negative integer.
+	 * 0 indicates that the session will be expired immediately.
+	 * negative integer indicates that the session will never be expired.
 	 * @return the seconds a session can be inactive before expiring
 	 */
 	int maxInactiveIntervalInSeconds() default MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS;
@@ -65,10 +66,4 @@ public @interface EnableArcusIndexedHttpSession {
 	 * @return the save mode
 	 */
 	SaveMode saveMode() default SaveMode.ON_SET_ATTRIBUTE;
-
-	/**
-	 * The cron expression for expired session cleanup job. By default runs every minute.
-	 * @return the session cleanup cron expression
-	 */
-	String cleanupCron() default ArcusIndexedSessionRepository.DEFAULT_CLEANUP_CRON;
 }

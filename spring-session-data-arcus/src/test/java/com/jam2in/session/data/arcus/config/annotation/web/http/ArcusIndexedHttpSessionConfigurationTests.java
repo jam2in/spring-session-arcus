@@ -38,8 +38,6 @@ import static org.mockito.Mockito.mock;
 class ArcusIndexedHttpSessionConfigurationTests {
 	private static final int MAX_INACTIVE_INTERVAL_IN_SECONDS = 600;
 
-	private static final String CLEANUP_CRON_EXPRESSION = "0 0 * * * *";
-
 	private AnnotationConfigApplicationContext context;
 
 	private static ArcusClientPool mockArcusClientPool() {
@@ -84,22 +82,6 @@ class ArcusIndexedHttpSessionConfigurationTests {
 		ArcusIndexedHttpSessionConfiguration configuration = this.context
 				.getBean(ArcusIndexedHttpSessionConfiguration.class);
 		assertThat(ReflectionTestUtils.getField(configuration, "prefix")).isEqualTo("myArcusPrefix");
-	}
-
-	@Test
-	void customCleanupCronAnnotation() {
-		registerAndRefresh(ArcusConfig.class, CustomCleanupCronExpressionAnnotationConfiguration.class);
-
-		ArcusIndexedSessionRepository sessionRepository = this.context.getBean(ArcusIndexedSessionRepository.class);
-		assertThat(sessionRepository).extracting("cleanupCron").isEqualTo(CLEANUP_CRON_EXPRESSION);
-	}
-
-	@Test
-	void customCleanupCronSetter() {
-		registerAndRefresh(ArcusConfig.class, CustomCleanupCronExpressionSetterConfiguration.class);
-
-		ArcusIndexedSessionRepository sessionRepository = this.context.getBean(ArcusIndexedSessionRepository.class);
-		assertThat(sessionRepository).extracting("cleanupCron").isEqualTo(CLEANUP_CRON_EXPRESSION);
 	}
 
 	@Test
@@ -259,23 +241,6 @@ class ArcusIndexedHttpSessionConfigurationTests {
 		ObjectMapper objectMapper() {
 			return mock(ObjectMapper.class);
 		}
-
-	}
-
-	@Configuration(proxyBeanMethods = false)
-	@EnableArcusIndexedHttpSession(cleanupCron = CLEANUP_CRON_EXPRESSION)
-	static class CustomCleanupCronExpressionAnnotationConfiguration {
-
-
-	}
-
-	@Configuration
-	static class CustomCleanupCronExpressionSetterConfiguration extends ArcusIndexedHttpSessionConfiguration {
-
-		CustomCleanupCronExpressionSetterConfiguration() {
-			setCleanupCron(CLEANUP_CRON_EXPRESSION);
-		}
-
 
 	}
 

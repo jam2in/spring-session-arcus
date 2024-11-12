@@ -2,7 +2,6 @@ package com.jam2in.session.data.arcus.config.annotation.web.http;
 
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.EmbeddedValueResolverAware;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,11 +22,7 @@ import java.util.Map;
 public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessionConfiguration<ArcusIndexedSessionRepository>
 		implements EmbeddedValueResolverAware, ImportAware {
 
-	private String cleanupCron = ArcusIndexedSessionRepository.DEFAULT_CLEANUP_CRON;
-
 	private IndexResolver<Session> indexResolver;
-
-	private ApplicationEventPublisher applicationEventPublisher;
 
 	private StringValueResolver embeddedValueResolver;
 
@@ -38,7 +33,6 @@ public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessi
 	public ArcusIndexedSessionRepository sessionRepository() {
 		ArcusIndexedSessionRepository sessionRepository =
 				new ArcusIndexedSessionRepository(getArcusClientPool(), getObjectMapper());
-		sessionRepository.setApplicationEventPublisher(this.applicationEventPublisher);
 		if (this.indexResolver != null) {
 			sessionRepository.setIndexResolver(this.indexResolver);
 		}
@@ -48,20 +42,10 @@ public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessi
 		}
 		sessionRepository.setFlushMode(getFlushMode());
 		sessionRepository.setSaveMode(getSaveMode());
-		sessionRepository.setCleanupCron(this.cleanupCron);
 		sessionRepository.setSessionIdGenerator(this.sessionIdGenerator);
 		getSessionRepositoryCustomizers()
 				.forEach(sessionRepositoryCustomizer -> sessionRepositoryCustomizer.customize(sessionRepository));
 		return sessionRepository;
-	}
-
-	public void setCleanupCron(String cleanupCron) {
-		this.cleanupCron = cleanupCron;
-	}
-
-	@Autowired
-	public void setApplicationEventPublisher(ApplicationEventPublisher applicationEventPublisher) {
-		this.applicationEventPublisher = applicationEventPublisher;
 	}
 
 	@Autowired(required = false)
@@ -89,10 +73,6 @@ public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessi
 		}
 		setFlushMode(attributes.getEnum("flushMode"));
 		setSaveMode(attributes.getEnum("saveMode"));
-		String cleanupCronValue = attributes.getString("cleanupCron");
-		if (StringUtils.hasText(cleanupCronValue)) {
-			setCleanupCron(cleanupCronValue);
-		}
 	}
 
 	@Autowired(required = false)

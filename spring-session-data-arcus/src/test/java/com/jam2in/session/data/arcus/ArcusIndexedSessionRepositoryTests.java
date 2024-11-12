@@ -4,7 +4,9 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository.ArcusSession;
 import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.collection.ByteArrayBKey;
 import net.spy.memcached.collection.CollectionAttributes;
+import net.spy.memcached.collection.Element;
 import net.spy.memcached.internal.CollectionFuture;
 import net.spy.memcached.internal.OperationFuture;
 import net.spy.memcached.ops.CollectionOperationStatus;
@@ -15,17 +17,16 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.FlushMode;
 import org.springframework.session.MapSession;
 import org.springframework.session.SaveMode;
 import org.springframework.session.Session;
-import org.springframework.session.events.AbstractSessionEvent;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.HashMap;
 import java.util.Map;
@@ -35,7 +36,9 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -55,12 +58,6 @@ class ArcusIndexedSessionRepositoryTests {
 	private ArcusClientPool arcusClientPool;
 
 	private ObjectMapper objectMapper;
-
-	@Mock
-	private ApplicationEventPublisher publisher;
-
-	@Captor
-	private ArgumentCaptor<AbstractSessionEvent> event;
 
 	@Captor
 	private ArgumentCaptor<Map<String, Object>> delta;
@@ -87,19 +84,11 @@ class ArcusIndexedSessionRepositoryTests {
 	}
 
 	@Test
-	void setApplicationEventPublisherNull() {
-		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setApplicationEventPublisher(null))
-				.withMessage("applicationEventPublisher cannot be null");
-	}
-
-	@Test
 	void changeSessionIdWhenNotSaved() {
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> collectionFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
 		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
 				.willReturn(collectionFuture);
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
@@ -138,8 +127,6 @@ class ArcusIndexedSessionRepositoryTests {
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		given(this.arcusClientPool.delete(anyString()))
 				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		ArcusSession session = this.arcusRepository.new ArcusSession(this.cached, false);
 		session.setLastAccessedTime(session.getLastAccessedTime());
@@ -169,16 +156,6 @@ class ArcusIndexedSessionRepositoryTests {
 	}
 
 	@Test
-	void publishEventWhenCreateSession() {
-		this.arcusRepository.setApplicationEventPublisher(this.publisher);
-
-		Session session = this.arcusRepository.createSession();
-
-		verify(this.publisher).publishEvent(this.event.capture());
-		assertThat(this.event.getValue().getSessionId()).isEqualTo(session.getId());
-	}
-
-	@Test
 	void saveNewSession() {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
@@ -187,8 +164,6 @@ class ArcusIndexedSessionRepositoryTests {
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
 		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
 				.willReturn(insertFuture);
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		ArcusSession session = this.arcusRepository.createSession();
 
@@ -223,8 +198,6 @@ class ArcusIndexedSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
 				.willReturn(updateFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> getFuture =
@@ -263,8 +236,6 @@ class ArcusIndexedSessionRepositoryTests {
 				.willReturn(insertFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		String attrName = "attrName";
 		ArcusSession session = this.arcusRepository.new ArcusSession(new MapSession(), false);
@@ -285,8 +256,6 @@ class ArcusIndexedSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
 				.willReturn(updateFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> getFuture =
@@ -335,9 +304,8 @@ class ArcusIndexedSessionRepositoryTests {
 		verify(this.arcusClientPool, atLeastOnce()).asyncMopPipedUpdateBulk(anyString(), anyMap());
 		verify(this.arcusClientPool, times(1)).asyncSetAttr(anyString(), this.collectionAttributes.capture());
 
-		// Cache Item will be expired right after asyncSetAttr() called
-		assertThat(Instant.ofEpochMilli((long) this.collectionAttributes.getValue().getExpireTime() * 1000))
-				.isBefore(Instant.now());
+		// Cache Item will be expired immediately
+		assertTrue(this.collectionAttributes.getValue().getExpireTime() <= Instant.now().getEpochSecond());
 	}
 
 	@Test
@@ -414,9 +382,14 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
 		given(this.arcusClientPool.asyncMopGet(eq(getKey(sessionId)), eq(false), eq(false))).willReturn(getFuture);
-		given(this.arcusClientPool.asyncSopGet(anyString(), eq(0), eq(false), eq(false)))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(Set.of(sessionId)), 0));
-		given(this.arcusClientPool.asyncSopDelete(anyString(), anyString(), eq(true)))
+		byte[] bkey = this.arcusRepository.getBkey(sessionId);
+		Map<ByteArrayBKey, Element<Object>> map = Map.of(new ByteArrayBKey(bkey),
+				new Element<>(bkey, sessionId, this.arcusRepository.getEFlag(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(1))));
+		given(this.arcusClientPool.asyncBopGet(anyString(), any(), any(), eq(null), eq(0), eq(0), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map), 0));
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(), any(), any(), eq(0), eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(), any(), eq(true)))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		assertThat(this.arcusRepository
@@ -439,8 +412,13 @@ class ArcusIndexedSessionRepositoryTests {
 								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
 								arcusSessionSerializer.toJson(lastAccessed.toEpochMilli()))), 0);
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
-		given(this.arcusClientPool.asyncSopGet(anyString(), eq(0), eq(false), eq(false)))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(Set.of(sessionId)), 0));
+		byte[] bkey = this.arcusRepository.getBkey(sessionId);
+		Map<ByteArrayBKey, Element<Object>> map = Map.of(new ByteArrayBKey(bkey),
+				new Element<>(bkey, sessionId, this.arcusRepository.getEFlag(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(1))));
+		given(this.arcusClientPool.asyncBopGet(anyString(), any(), any(), eq(null), eq(0), eq(0), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map), 0));
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(), any(), any(), eq(0), eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		Map<String, ArcusSession> sessionIdToSessions = this.arcusRepository
 				.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "principal");
@@ -471,8 +449,18 @@ class ArcusIndexedSessionRepositoryTests {
 								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
 								arcusSessionSerializer.toJson(lastAccessed.toEpochMilli()))), 0);
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
-		given(this.arcusClientPool.asyncSopGet(anyString(), eq(0), eq(false), eq(false)))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(sessionIds), 0));
+		Map<ByteArrayBKey, Element<Object>> map = new HashMap<>();
+		sessionIds.forEach(
+				sessionId -> {
+					byte[] bkey = this.arcusRepository.getBkey((String) sessionId);
+					map.put(new ByteArrayBKey(bkey),
+							new Element<>(bkey, sessionId, this.arcusRepository.getEFlag(LocalDateTime.now(ZoneOffset.UTC).plusMinutes(1))));
+				}
+		);
+		given(this.arcusClientPool.asyncBopGet(anyString(), any(), any(), eq(null), eq(0), eq(0), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map), 0));
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(), any(), any(), anyInt(), eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		Map<String, ArcusSession> sessionIdToSessions = this.arcusRepository
 				.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "principal");
@@ -505,14 +493,11 @@ class ArcusIndexedSessionRepositoryTests {
 		this.arcusRepository.deleteById(id);
 
 		verify(this.arcusClientPool, atLeastOnce()).delete(getKey(id));
-		verify(this.arcusClientPool, never()).asyncSopDelete(anyString(), eq(getKey(id)), eq(false));
+		verify(this.arcusClientPool, never()).asyncBopDelete(anyString(), any(), any(), eq(false));
 	}
 
 	@Test
 	void deleteWithIndex() {
-		given(this.arcusClientPool.asyncSopDelete(anyString(), anyString(), eq(true)))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-
 		String attrName = "attrName";
 		MapSession expected = new MapSession();
 		expected.setLastAccessedTime(Instant.now().minusSeconds(60));
@@ -532,12 +517,14 @@ class ArcusIndexedSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
 		given(this.arcusClientPool.delete(anyString()))
 				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(), any(), eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		String id = expected.getId();
 		this.arcusRepository.deleteById(id);
 
 		verify(this.arcusClientPool, atLeastOnce()).delete(getKey(id));
-		verify(this.arcusClientPool, times(1)).asyncSopDelete(anyString(), eq(id), eq(true));
+		verify(this.arcusClientPool, times(1)).asyncBopDelete(anyString(), any(), any(), eq(true));
 	}
 
 	@Test
@@ -548,27 +535,6 @@ class ArcusIndexedSessionRepositoryTests {
 
 		this.arcusRepository.deleteById(id);
 		verify(this.arcusClientPool, times(0)).delete(anyString());
-	}
-
-	@Test
-	void publishEventWhenDeleteSession() {
-		String id = "abc";
-		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false)))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
-						map(ArcusSessionMapper.CREATION_TIME_KEY,
-								arcusSessionSerializer.toJson(Instant.EPOCH.toEpochMilli()),
-								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
-								arcusSessionSerializer.toJson(1), ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-								arcusSessionSerializer.toJson(Instant.now().minus(5, ChronoUnit.MINUTES).toEpochMilli()))), 0));
-		given(this.arcusClientPool.delete(anyString()))
-				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-
-		this.arcusRepository.setApplicationEventPublisher(this.publisher);
-
-		this.arcusRepository.deleteById(id);
-
-		verify(this.publisher).publishEvent(this.event.capture());
-		assertThat(this.event.getValue().getSessionId()).isEqualTo(id);
 	}
 
 	@Test
@@ -616,8 +582,6 @@ class ArcusIndexedSessionRepositoryTests {
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
 		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
 				.willReturn(insertFuture);
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
@@ -643,8 +607,6 @@ class ArcusIndexedSessionRepositoryTests {
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
 		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
 				.willReturn(insertFuture);
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
@@ -667,10 +629,6 @@ class ArcusIndexedSessionRepositoryTests {
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
 		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
 				.willReturn(insertFuture);
-		CollectionFuture<Map<Integer, CollectionOperationStatus>> updateFuture =
-				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
@@ -697,8 +655,6 @@ class ArcusIndexedSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
 				.willReturn(updateFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> getFuture =
@@ -727,8 +683,6 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> updateFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap())).willReturn(updateFuture);
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
@@ -754,8 +708,6 @@ class ArcusIndexedSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
 				.willReturn(updateFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> getFuture =
@@ -783,25 +735,6 @@ class ArcusIndexedSessionRepositoryTests {
 	void setFlushModeNull() {
 		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setFlushMode(null))
 				.withMessage("flushMode cannot be null");
-	}
-
-	@Test
-	void setCleanupCronNull() {
-		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setCleanupCron(null))
-				.withMessage("cleanupCron must not be null");
-	}
-
-	@Test
-	void setCleanupCronInvalid() {
-		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setCleanupCron("test"))
-				.withMessage("cleanupCron must be valid");
-	}
-
-	@Test
-	void setCleanupCronDisabled() {
-		this.arcusRepository.setCleanupCron(Scheduled.CRON_DISABLED);
-		this.arcusRepository.afterPropertiesSet();
-		assertThat(this.arcusRepository).extracting("taskScheduler").isNull();
 	}
 
 	@Test
@@ -866,8 +799,6 @@ class ArcusIndexedSessionRepositoryTests {
 				.willReturn(insertFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
@@ -900,8 +831,6 @@ class ArcusIndexedSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
 				.willReturn(insertFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> getFuture =
@@ -936,9 +865,7 @@ class ArcusIndexedSessionRepositoryTests {
 				.willReturn(updateFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		given(this.arcusClientPool.asyncSopInsert(anyString(), any(), any()))
-				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
-		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+		Instant now = Instant.now();
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),

@@ -13,7 +13,6 @@ import org.springframework.boot.autoconfigure.session.SessionProperties;
 import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.context.properties.PropertyMapper;
-import org.springframework.boot.context.properties.source.InvalidConfigurationPropertyValueException;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -38,12 +37,6 @@ public class ArcusSessionConfiguration {
 		SessionRepositoryCustomizer<ArcusSessionRepository> springBootSessionRepositoryCustomizer(
 				SessionProperties sessionProperties, ArcusSessionProperties arcusSessionProperties,
 				ServerProperties serverProperties) {
-			String cleanupCron = arcusSessionProperties.getCleanupCron();
-			if (cleanupCron != null) {
-				throw new InvalidConfigurationPropertyValueException("spring.session.arcus.cleanup-cron", cleanupCron,
-						"Cron-based cleanup is only supported when "
-								+ "spring.session.arcus.repository-type is set to indexed.");
-			}
 			return sessionRepository -> {
 				PropertyMapper map = PropertyMapper.get().alwaysApplyingWhenNonNull();
 				map.from(sessionProperties
@@ -73,7 +66,6 @@ public class ArcusSessionConfiguration {
 				map.from(arcusSessionProperties::getPrefix).to(sessionRepository::setArcusKeyPrefix);
 				map.from(arcusSessionProperties::getFlushMode).to(sessionRepository::setFlushMode);
 				map.from(arcusSessionProperties::getSaveMode).to(sessionRepository::setSaveMode);
-				map.from(arcusSessionProperties::getCleanupCron).to(sessionRepository::setCleanupCron);
 			};
 		}
 	}

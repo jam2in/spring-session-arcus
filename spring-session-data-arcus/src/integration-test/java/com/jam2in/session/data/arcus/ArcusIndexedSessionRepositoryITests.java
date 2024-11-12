@@ -1,10 +1,10 @@
 package com.jam2in.session.data.arcus;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.jam2in.session.data.SessionEventRegistry;
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository.ArcusSession;
 import com.jam2in.session.data.arcus.config.annotation.web.http.EnableArcusIndexedHttpSession;
 import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.collection.CollectionAttributes;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -19,19 +19,22 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.jackson2.SecurityJackson2Modules;
 import org.springframework.session.FindByIndexNameSessionRepository;
 import org.springframework.session.Session;
-import org.springframework.session.events.SessionCreatedEvent;
-import org.springframework.session.events.SessionDestroyedEvent;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ContextConfiguration;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 import org.springframework.test.context.web.WebAppConfiguration;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration
@@ -46,9 +49,6 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	private ArcusIndexedSessionRepository repository;
 
 	@Autowired
-	private SessionEventRegistry registry;
-
-	@Autowired
 	private ArcusClientPool arcusClientPool;
 
 	private SecurityContext context;
@@ -57,9 +57,6 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 
 	@BeforeEach
 	void setup() {
-		if (this.registry != null) {
-			this.registry.clear();
-		}
 		this.context = SecurityContextHolder.createEmptyContext();
 		this.context.setAuthentication(new UsernamePasswordAuthenticationToken("username-" + UUID.randomUUID(), "na",
 				AuthorityUtils.createAuthorityList("ROLE_USER")));
@@ -70,13 +67,10 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
-	void saves() throws InterruptedException, ExecutionException {
+	void saveAndDelete() {
 		String username = "saves-" + System.currentTimeMillis();
 
-		String usernameSessionKey = "ArcusIndexedSessionRepositoryITests_index_" + INDEX_NAME + ":" + username;
-
 		ArcusSession toSave = this.repository.createSession();
-		assertThat(this.registry.receivedEvent(toSave.getId())).isTrue();
 
 		String expectedAttributeName = "a";
 		String expectedAttributeValue = "b";
@@ -89,29 +83,16 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		toSave.setAttribute(INDEX_NAME, username);
 		this.repository.save(toSave);
 
-		assertThat(this.arcusClientPool.asyncSopGet(usernameSessionKey, 0, false, false).get()).contains(toSave.getId());
-
-		SessionCreatedEvent createdEvent = this.registry.getEvent(toSave.getId());
-		Session session = createdEvent.getSession();
-
-		assertThat(session.getId()).isEqualTo(toSave.getId());
-		assertThat(session.getAttributeNames()).isEqualTo(toSave.getAttributeNames());
-		assertThat(session.<String>getAttribute(expectedAttributeName))
-				.isEqualTo(toSave.getAttribute(expectedAttributeName));
-
-		this.registry.clear();
+		assertThat(this.repository.findByIndexNameAndIndexValue(
+				FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, username).keySet())
+				.containsExactly(toSave.getId());
 
 		this.repository.deleteById(toSave.getId());
 
 		assertThat(this.repository.findById(toSave.getId())).isNull();
-		assertThat(this.registry.<SessionDestroyedEvent>getEvent(toSave.getId()))
-				.isInstanceOf(SessionDestroyedEvent.class);
 		assertThat(this.repository.findByIndexNameAndIndexValue(
-				FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, usernameSessionKey).keySet())
+				FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, username).keySet())
 				.doesNotContain(toSave.getId());
-
-		assertThat(this.registry.getEvent(toSave.getId()).getSession().<String>getAttribute(expectedAttributeName))
-				.isEqualTo(expectedAttributeValue);
 	}
 
 	@Test
@@ -136,7 +117,102 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
-	void findByPrincipalName() throws InterruptedException {
+	void setMaxInactiveIntervalNegative() {
+		ArcusSession toSave = this.repository.createSession();
+		toSave.setMaxInactiveInterval(Duration.ofSeconds(-1));
+
+		this.repository.save(toSave);
+
+		ArcusSession session = this.repository.findById(toSave.getId());
+		assertNotNull(session);
+		assertTrue(session.getMaxInactiveInterval().isNegative());
+	}
+
+	@Test
+	void setMaxInactiveIntervalNegativeWithPrincipalIndex() {
+		String principalName = "setMaxInactiveIntervalNegativeWithPrincipalIndex" + UUID.randomUUID();
+		ArcusSession toSave = this.repository.createSession();
+		toSave.setMaxInactiveInterval(Duration.ofSeconds(-1));
+		toSave.setAttribute(INDEX_NAME, principalName);
+
+		this.repository.save(toSave);
+
+		ArcusSession session = this.repository.findById(toSave.getId());
+		Map<String, ArcusSession> sessions = this.repository.findByPrincipalName(principalName);
+
+
+		assertNotNull(session);
+		assertTrue(session.getMaxInactiveInterval().isNegative());
+		assertTrue(sessions.containsKey(toSave.getId()));
+	}
+
+	@Test
+	void setMaxInactiveIntervalNegativeNeverExpiresPrincipalIndex() throws ExecutionException, InterruptedException {
+		String principalName = "setMaxInactiveIntervalNegativeNeverExpiresPrincipalIndex" + UUID.randomUUID();
+		ArcusSession session1 = this.repository.createSession();
+		session1.setMaxInactiveInterval(Duration.ofSeconds(-1));
+		session1.setAttribute(INDEX_NAME, principalName);
+
+		this.repository.save(session1);
+
+		ArcusSession session2 = this.repository.createSession();
+		session2.setMaxInactiveInterval(Duration.ofSeconds(60));
+		session2.setAttribute(INDEX_NAME, principalName);
+
+		Map<String, ArcusSession> sessions = this.repository.findByPrincipalName(principalName);
+		CollectionAttributes attributes = this.arcusClientPool.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
+
+		assertTrue(sessions.containsKey(session1.getId()));
+		assertEquals(0, attributes.getExpireTime());
+	}
+
+	@Test
+	void setMaxInactiveIntervalZero() {
+		ArcusSession toSave = this.repository.createSession();
+		toSave.setMaxInactiveInterval(Duration.ofSeconds(0));
+
+		this.repository.save(toSave);
+
+		assertThat(this.repository.findById(toSave.getId())).isNull();
+	}
+
+	@Test
+	void setMaxInactiveIntervalZeroWithPrincipalIndex() {
+		String principalName = "setMaxInactiveIntervalZeroWithPrincipalIndex" + UUID.randomUUID();
+		ArcusSession toSave = this.repository.createSession();
+		toSave.setMaxInactiveInterval(Duration.ofSeconds(0));
+		toSave.setAttribute(INDEX_NAME, principalName);
+
+		this.repository.save(toSave);
+
+		assertThat(this.repository.findById(toSave.getId())).isNull();
+		assertFalse(this.repository.findByPrincipalName(principalName).containsKey(toSave.getId()));
+	}
+
+	@Test
+	void doNotRemoveIndexBTreeWhenOtherSessionRemained() throws ExecutionException, InterruptedException {
+		String principalName = "doNotRemoveIndexBTreeWhenOtherSessionRemained" + UUID.randomUUID();
+		ArcusSession session1 = this.repository.createSession();
+		session1.setAttribute(INDEX_NAME, principalName);
+		session1.setMaxInactiveInterval(Duration.ofSeconds(60));
+		this.repository.save(session1);
+
+		ArcusSession session2 = this.repository.createSession();
+		session2.setAttribute(INDEX_NAME, principalName);
+		session2.setMaxInactiveInterval(Duration.ZERO);
+		this.repository.save(session2);
+
+		Map<String, ArcusSession> sessions = this.repository.findByIndexNameAndIndexValue(INDEX_NAME, principalName);
+		CollectionAttributes attributes = this.arcusClientPool.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
+
+		assertEquals(1, sessions.size());
+		assertTrue(sessions.containsKey(session1.getId()));
+		assertNotNull(attributes);
+		assertTrue(attributes.getExpireTime() >= 360);
+	}
+
+	@Test
+	void findByPrincipalName() {
 		String principalName = "findByPrincipalName" + UUID.randomUUID();
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setAttribute(INDEX_NAME, principalName);
@@ -150,7 +226,6 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		assertThat(findByPrincipalName.keySet()).containsOnly(toSave.getId());
 
 		this.repository.deleteById(toSave.getId());
-		assertThat(this.registry.receivedEvent(toSave.getId())).isTrue();
 
 		findByPrincipalName = this.repository.findByIndexNameAndIndexValue(INDEX_NAME, principalName);
 
@@ -163,10 +238,9 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		String principalName = "findByPrincipalNameExpireRemovesIndex" + UUID.randomUUID();
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setAttribute(INDEX_NAME, principalName);
+		toSave.setMaxInactiveInterval(Duration.ofMillis(1));
 
 		this.repository.save(toSave);
-
-		this.repository.handleExpired(toSave.getId());
 
 		Map<String, ArcusSession> findByPrincipalName = this.repository.findByIndexNameAndIndexValue(INDEX_NAME,
 				principalName);
@@ -295,7 +369,7 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
-	void findBySecurityPrincipalName() throws InterruptedException {
+	void findBySecurityPrincipalName() {
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setAttribute(SPRING_SECURITY_CONTEXT, this.context);
 
@@ -308,7 +382,6 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		assertThat(findByPrincipalName.keySet()).containsOnly(toSave.getId());
 
 		this.repository.deleteById(toSave.getId());
-		assertThat(this.registry.receivedEvent(toSave.getId())).isTrue();
 
 		findByPrincipalName = this.repository.findByIndexNameAndIndexValue(INDEX_NAME, getSecurityName());
 
@@ -320,10 +393,9 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	void findBySecurityPrincipalNameExpireRemovesIndex() {
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setAttribute(SPRING_SECURITY_CONTEXT, this.context);
+		toSave.setMaxInactiveInterval(Duration.ofMillis(1));
 
 		this.repository.save(toSave);
-
-		this.repository.handleExpired(toSave.getId());
 
 		Map<String, ArcusSession> findByPrincipalName = this.repository.findByIndexNameAndIndexValue(INDEX_NAME,
 				getSecurityName());
@@ -444,7 +516,7 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
-	void changeSessionIdWhenSessionExpiresThenRemovesAllPrincipalIndexIds() throws ExecutionException, InterruptedException {
+	void changeSessionIdWhenSessionExpiresThenRemovesAllPrincipalIndexIds() {
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setAttribute(SPRING_SECURITY_CONTEXT, this.context);
 
@@ -454,18 +526,24 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		ArcusSession findById = this.repository.findById(toSave.getId());
 		String originalFindById = findById.getId();
 
-		assertThat(this.arcusClientPool.asyncSopGet(usernameSessionKey, 0, false, false).get()).contains(originalFindById);
+		Map<String, ArcusSession> sessions = this.repository.findByPrincipalName(getSecurityName());
+		assertThat(sessions.keySet()).contains(originalFindById);
 
 		String changeSessionId = findById.changeSessionId();
 		findById.setAttribute(SPRING_SECURITY_CONTEXT, this.context);
 
 		this.repository.save(findById);
 
-		assertThat(this.arcusClientPool.asyncSopGet(usernameSessionKey, 0, false, false).get()).contains(changeSessionId);
+		sessions = this.repository.findByPrincipalName(getSecurityName());
+		assertThat(sessions.keySet()).doesNotContain(originalFindById);
+		assertThat(sessions.keySet()).contains(changeSessionId);
 
-		this.repository.handleExpired(changeSessionId);
+		findById.setMaxInactiveInterval(Duration.ofMillis(1));
+		this.repository.save(findById);
 
-		assertThat(this.repository.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, usernameSessionKey)).isEmpty();
+		assertThat(this.repository.findByIndexNameAndIndexValue(
+				FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, usernameSessionKey))
+				.isEmpty();
 	}
 
 	@Test
@@ -667,12 +745,6 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	@Configuration
 	@EnableArcusIndexedHttpSession(prefix = "ArcusIndexedSessionRepositoryITests")
 	static class Config extends BaseConfig {
-
-		@Bean
-		SessionEventRegistry sessionEventRegistry() {
-			return new SessionEventRegistry();
-		}
-
 		@Bean
 		ObjectMapper objectMapper() {
 			ObjectMapper objectMapper = new ObjectMapper();
