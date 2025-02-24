@@ -36,6 +36,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -306,6 +307,36 @@ class ArcusIndexedSessionRepositoryTests {
 
 		// Cache Item will be expired immediately
 		assertTrue(this.collectionAttributes.getValue().getExpireTime() <= Instant.now().getEpochSecond());
+	}
+
+	@Test
+	void saveNegativeMaxInactiveInterval() {
+		CollectionFuture<Map<Integer, CollectionOperationStatus>> updateFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
+		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
+				.willReturn(updateFuture);
+		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
+						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
+						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", arcusSessionSerializer.toJson("value1"))), 0);
+		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
+
+		ArcusSession session = this.arcusRepository.new ArcusSession(new MapSession(), false);
+		session.setMaxInactiveInterval(Duration.ofSeconds(-10));
+
+		this.arcusRepository.save(session);
+
+		verify(this.arcusClientPool, atLeastOnce()).asyncMopPipedUpdateBulk(anyString(), anyMap());
+		verify(this.arcusClientPool, times(1)).asyncSetAttr(anyString(), this.collectionAttributes.capture());
+
+		// Cache Item will be expired immediately
+		assertEquals(0, this.collectionAttributes.getValue().getExpireTime());
 	}
 
 	@Test
