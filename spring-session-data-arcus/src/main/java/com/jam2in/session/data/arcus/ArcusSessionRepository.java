@@ -19,6 +19,8 @@ import org.springframework.util.CollectionUtils;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -375,9 +377,14 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			Map<String, Object> session = getSession(getSessionKey(getId()));
 
 			CollectionAttributes collectionAttributes = new CollectionAttributes();
-			collectionAttributes.setExpireTime((int) getLastAccessedTime()
-					.plusSeconds(getMaxInactiveInterval().getSeconds()).getEpochSecond());
 			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
+			if (getMaxInactiveInterval().isNegative()) {
+				collectionAttributes.setExpireTime(0);
+			} else {
+				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
+						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
+				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
+			}
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			if (CollectionUtils.isEmpty(session)) {

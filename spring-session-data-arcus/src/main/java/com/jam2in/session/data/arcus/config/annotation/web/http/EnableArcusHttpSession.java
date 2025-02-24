@@ -30,8 +30,8 @@ public @interface EnableArcusHttpSession {
 
 	/**
 	 * The session timeout in seconds. By default, it is set to 1800 seconds (30 minutes).
-	 * This should be a non-negative integer.
-	 *
+	 * 0 indicates that the session will be expired immediately.
+	 * negative integer indicates that the session will never be expired.
 	 * @return the seconds a session can be inactive before expiring
 	 */
 	int maxInactiveIntervalInSeconds() default MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS;

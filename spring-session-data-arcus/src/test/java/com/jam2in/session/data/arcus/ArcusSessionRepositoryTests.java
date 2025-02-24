@@ -31,13 +31,14 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.BDDMockito.any;
 import static org.mockito.BDDMockito.anyMap;
 import static org.mockito.BDDMockito.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.verify;
 import static org.mockito.BDDMockito.verifyNoMoreInteractions;
-import static org.mockito.Mockito.times;
 
 /**
  * Tests for {@link ArcusSessionRepository}.
@@ -392,6 +393,48 @@ class ArcusSessionRepositoryTests {
 		assertThatIllegalStateException().isThrownBy(() -> this.sessionRepository.save(session))
 				.withMessage("Session was invalidated");
 		verify(this.arcusClientPool).asyncGetAttr(eq(TEST_SESSION_KEY));
+		verifyNoMoreInteractions(this.arcusClientPool);
+	}
+
+	@Test
+	void saveExpired() {
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
+		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
+		CollectionFuture<Map<Integer, CollectionOperationStatus>> collectionFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
+				.willReturn(collectionFuture);
+
+		ArcusSession session = this.sessionRepository.createSession();
+		session.setMaxInactiveInterval(Duration.ZERO);
+		this.sessionRepository.save(session);
+		String key = getSessionKey(session.getId());
+		verify(this.arcusClientPool).asyncMopGet(eq(key), eq(false), eq(false));
+		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(key), this.delta.capture(), this.collectionAttributes.capture());
+		assertThat(this.delta.getValue()).hasSize(3);
+		assertTrue(this.collectionAttributes.getValue().getExpireTime() <= Instant.now().getEpochSecond());
+		verifyNoMoreInteractions(this.arcusClientPool);
+	}
+
+	@Test
+	void saveNegativeMaxInactiveInterval() {
+		CollectionFuture<Map<String, Object>> getFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
+		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
+		CollectionFuture<Map<Integer, CollectionOperationStatus>> collectionFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
+				.willReturn(collectionFuture);
+
+		ArcusSession session = this.sessionRepository.createSession();
+		session.setMaxInactiveInterval(Duration.ofSeconds(-10));
+		this.sessionRepository.save(session);
+		String key = getSessionKey(session.getId());
+		verify(this.arcusClientPool).asyncMopGet(eq(key), eq(false), eq(false));
+		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(key), this.delta.capture(), this.collectionAttributes.capture());
+		assertThat(this.delta.getValue()).hasSize(3);
+		assertEquals(0, this.collectionAttributes.getValue().getExpireTime());
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
 
