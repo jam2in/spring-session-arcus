@@ -397,7 +397,7 @@ class ArcusSessionRepositoryTests {
 	}
 
 	@Test
-	void saveExpired() {
+	void saveZeroMaxInactiveInterval() {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
@@ -413,7 +413,7 @@ class ArcusSessionRepositoryTests {
 		verify(this.arcusClientPool).asyncMopGet(eq(key), eq(false), eq(false));
 		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(key), this.delta.capture(), this.collectionAttributes.capture());
 		assertThat(this.delta.getValue()).hasSize(3);
-		assertTrue(this.collectionAttributes.getValue().getExpireTime() <= Instant.now().getEpochSecond());
+		assertEquals(0, this.collectionAttributes.getValue().getExpireTime());
 		verifyNoMoreInteractions(this.arcusClientPool);
 	}
 

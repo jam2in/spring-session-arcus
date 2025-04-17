@@ -155,25 +155,23 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 
 		this.repository.save(session1);
 
-		ArcusSession session2 = this.repository.createSession();
-		session2.setMaxInactiveInterval(Duration.ofSeconds(60));
-		session2.setAttribute(INDEX_NAME, principalName);
-
 		Map<String, ArcusSession> sessions = this.repository.findByPrincipalName(principalName);
-		CollectionAttributes attributes = this.arcusClientPool.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
+		CollectionAttributes attributes = this.arcusClientPool
+				.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
 
 		assertTrue(sessions.containsKey(session1.getId()));
 		assertEquals(0, attributes.getExpireTime());
 	}
 
 	@Test
-	void setMaxInactiveIntervalZero() {
+	void setMaxInactiveIntervalZero() throws ExecutionException, InterruptedException {
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setMaxInactiveInterval(Duration.ofSeconds(0));
 
 		this.repository.save(toSave);
-
-		assertThat(this.repository.findById(toSave.getId())).isNull();
+		CollectionAttributes attributes = this.arcusClientPool
+				.asyncGetAttr(this.repository.getSessionKey(toSave.getId())).get();
+		assertEquals(0, attributes.getExpireTime());
 	}
 
 	@Test
@@ -185,8 +183,9 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 
 		this.repository.save(toSave);
 
-		assertThat(this.repository.findById(toSave.getId())).isNull();
-		assertFalse(this.repository.findByPrincipalName(principalName).containsKey(toSave.getId()));
+		ArcusSession session = this.repository.findById(toSave.getId());
+		assertNotNull(session);
+		assertTrue(this.repository.findByPrincipalName(principalName).containsKey(toSave.getId()));
 	}
 
 	@Test
@@ -205,10 +204,11 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		Map<String, ArcusSession> sessions = this.repository.findByIndexNameAndIndexValue(INDEX_NAME, principalName);
 		CollectionAttributes attributes = this.arcusClientPool.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
 
-		assertEquals(1, sessions.size());
+		assertEquals(2, sessions.size());
 		assertTrue(sessions.containsKey(session1.getId()));
+		assertTrue(sessions.containsKey(session2.getId()));
 		assertNotNull(attributes);
-		assertTrue(attributes.getExpireTime() >= 360);
+		assertEquals(0, (int) attributes.getExpireTime());
 	}
 
 	@Test

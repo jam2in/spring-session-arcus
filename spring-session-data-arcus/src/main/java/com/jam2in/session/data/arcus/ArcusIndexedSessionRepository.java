@@ -295,7 +295,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 		entries = arcusSessionSerializer.deserializeMap(entries);
 		MapSession loaded = this.arcusSessionMapper.apply(id, entries);
-		if (loaded == null || (!allowExpired && loaded.isExpired())) {
+		if (loaded == null || (!allowExpired && !loaded.getMaxInactiveInterval().isZero() && loaded.isExpired())) {
 			return null;
 		}
 
@@ -401,7 +401,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		// upsert this session id into the index btree
 		int indexExpireTime;
 		byte[] eFlag;
-		if (maxInactiveInterval.getSeconds() < 0) {
+		if (maxInactiveInterval.getSeconds() <= 0) {
 			// should not expire the element and the index tree
 			indexExpireTime = 0;
 			eFlag = maxEFlag;
@@ -425,7 +425,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		// update expiration time only if index btree already exists before upsert
 		// and new expiration time is longer than origin.
 		if (attributes != null && attributes.getExpireTime() != 0
-				&& attributes.getExpireTime() < maxInactiveInterval.plusSeconds(ADDITIONAL_INDEX_EXPTIME).getSeconds()) {
+				&& (indexExpireTime == 0 || attributes.getExpireTime() < indexExpireTime)) {
 			CollectionFuture<Boolean> setAttrFuture = ArcusIndexedSessionRepository.this.arcusClientPool
 					.asyncSetAttr(principalArcusKey, new Attributes(indexExpireTime));
 			succeed = getFromFuture(setAttrFuture);
@@ -584,10 +584,14 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 				}
 
 				// save changed session and remove original session
-				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
-						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
 				CollectionAttributes collectionAttributes = new CollectionAttributes();
-				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
+				if (getMaxInactiveInterval().isZero() || getMaxInactiveInterval().isNegative()) {
+					collectionAttributes.setExpireTime(0);
+				} else {
+					LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
+							.plusSeconds(getMaxInactiveInterval().getSeconds());
+					collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
+				}
 				collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
 				saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
 				removeOriginSession(originalSessionIdKey);
@@ -635,11 +639,11 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			String sessionId = getId();
 			CollectionAttributes collectionAttributes = new CollectionAttributes();
 			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
-			if (getMaxInactiveInterval().isNegative()) {
+			if (getMaxInactiveInterval().isZero() || getMaxInactiveInterval().isNegative()) {
 				collectionAttributes.setExpireTime(0);
 			} else {
 				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
-						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
+						.plusSeconds(getMaxInactiveInterval().getSeconds());
 				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
 			}
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);

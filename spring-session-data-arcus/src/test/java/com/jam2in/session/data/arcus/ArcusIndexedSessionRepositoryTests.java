@@ -280,7 +280,7 @@ class ArcusIndexedSessionRepositoryTests {
 	}
 
 	@Test
-	void saveExpired() {
+	void saveZeroMaxInactiveInterval() {
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> updateFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
@@ -305,8 +305,8 @@ class ArcusIndexedSessionRepositoryTests {
 		verify(this.arcusClientPool, atLeastOnce()).asyncMopPipedUpdateBulk(anyString(), anyMap());
 		verify(this.arcusClientPool, times(1)).asyncSetAttr(anyString(), this.collectionAttributes.capture());
 
-		// Cache Item will be expired immediately
-		assertTrue(this.collectionAttributes.getValue().getExpireTime() <= Instant.now().getEpochSecond());
+		// Cache Item will not be expired
+		assertEquals(0, (int) this.collectionAttributes.getValue().getExpireTime());
 	}
 
 	@Test
@@ -335,7 +335,7 @@ class ArcusIndexedSessionRepositoryTests {
 		verify(this.arcusClientPool, atLeastOnce()).asyncMopPipedUpdateBulk(anyString(), anyMap());
 		verify(this.arcusClientPool, times(1)).asyncSetAttr(anyString(), this.collectionAttributes.capture());
 
-		// Cache Item will be expired immediately
+		// Cache Item will not be expired
 		assertEquals(0, this.collectionAttributes.getValue().getExpireTime());
 	}
 
@@ -795,6 +795,7 @@ class ArcusIndexedSessionRepositoryTests {
 		String id = session.getId();
 		verify(this.arcusClientPool, atLeastOnce()).asyncSetAttr(eq(prefix + "_sessions:" + id),
 				this.collectionAttributes.capture());
+		assertEquals(0, this.collectionAttributes.getValue().getExpireTime());
 	}
 
 	@Test

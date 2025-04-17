@@ -73,7 +73,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 	/**
 	 * Set the maximum inactive interval in seconds between requests before newly created
-	 * sessions will be invalidated. A negative time indicates that the session will never
+	 * sessions will be invalidated. A 0 or negative indicates that the session will never
 	 * time out. The default is 30 minutes.
 	 *
 	 * @param defaultMaxInactiveInterval the default maxInactiveInterval
@@ -148,7 +148,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 		}
 
 		MapSession session = arcusSessionMapper.apply(sessionId, arcusSessionSerializer.deserializeMap(entries));
-		if (session == null || session.isExpired()) {
+		if (session == null || (!session.getMaxInactiveInterval().isZero() && session.isExpired())) {
 			deleteById(sessionId);
 			return null;
 		}
@@ -327,9 +327,13 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 					// set new session id to original session
 					CollectionAttributes collectionAttributes = new CollectionAttributes();
-					int expireTime = (int) (Instant.ofEpochMilli(getLastAccessedTime().toEpochMilli())
-							.plusSeconds(getMaxInactiveInterval().getSeconds()).toEpochMilli() / 1000);
-					collectionAttributes.setExpireTime(expireTime);
+					if (getMaxInactiveInterval().isZero() || getMaxInactiveInterval().isNegative()) {
+						collectionAttributes.setExpireTime(0);
+					} else {
+						LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
+								.plusSeconds(getMaxInactiveInterval().getSeconds());
+						collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
+					}
 					collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
 					saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
 					deleteOldSession(originalSessionIdKey);
@@ -378,11 +382,11 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 			CollectionAttributes collectionAttributes = new CollectionAttributes();
 			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
-			if (getMaxInactiveInterval().isNegative()) {
+			if (getMaxInactiveInterval().isZero() || getMaxInactiveInterval().isNegative()) {
 				collectionAttributes.setExpireTime(0);
 			} else {
 				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
-						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
+						.plusSeconds(getMaxInactiveInterval().getSeconds());
 				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
 			}
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
