@@ -326,11 +326,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 					Map<String, Object> originalSession = getOriginalSession(originalSessionIdKey);
 
 					// set new session id to original session
-					CollectionAttributes collectionAttributes = new CollectionAttributes();
-					int expireTime = (int) (Instant.ofEpochMilli(getLastAccessedTime().toEpochMilli())
-							.plusSeconds(getMaxInactiveInterval().getSeconds()).toEpochMilli() / 1000);
-					collectionAttributes.setExpireTime(expireTime);
-					collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
+					CollectionAttributes collectionAttributes = getCollectionAttributes();
 					saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
 					deleteOldSession(originalSessionIdKey);
 				}
@@ -376,15 +372,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			String key = getSessionKey(getId());
 			Map<String, Object> session = getSession(getSessionKey(getId()));
 
-			CollectionAttributes collectionAttributes = new CollectionAttributes();
-			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
-			if (getMaxInactiveInterval().isNegative()) {
-				collectionAttributes.setExpireTime(0);
-			} else {
-				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
-						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
-				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
-			}
+			CollectionAttributes collectionAttributes = getCollectionAttributes();
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			if (CollectionUtils.isEmpty(session)) {
@@ -434,6 +422,19 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			}
 
 			this.delta.clear();
+		}
+
+		private CollectionAttributes getCollectionAttributes() {
+			CollectionAttributes collectionAttributes = new CollectionAttributes();
+			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
+			if (getMaxInactiveInterval().isNegative()) {
+				collectionAttributes.setExpireTime(0);
+			} else {
+				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
+						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
+				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
+			}
+			return collectionAttributes;
 		}
 	}
 

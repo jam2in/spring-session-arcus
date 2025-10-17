@@ -184,8 +184,11 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 		CollectionFuture<Boolean> future = arcusClientPool
 				.asyncBopDelete(indexBTreeKey, startByteBkey, endByteBkey, eFlagFilter, 0, true);
 		Boolean succeed = getFromFuture(future);
-		if (Boolean.FALSE.equals(succeed) && !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND_ELEMENT)) {
-			logger.error("Failed to delete invalid session ids in index btree(" + indexBTreeKey + ")");
+		if (Boolean.FALSE.equals(succeed)
+				&& !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND)
+				&& !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND_ELEMENT)) {
+			logger.error("Failed to delete invalid session ids in index btree(" + indexBTreeKey
+					+ ") Cause: " + future.getOperationStatus().getResponse());
 		}
 	}
 
@@ -584,11 +587,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 				}
 
 				// save changed session and remove original session
-				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
-						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
-				CollectionAttributes collectionAttributes = new CollectionAttributes();
-				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
-				collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
+				CollectionAttributes collectionAttributes = getCollectionAttributes();
 				saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
 				removeOriginSession(originalSessionIdKey);
 
@@ -633,15 +632,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 				return;
 			}
 			String sessionId = getId();
-			CollectionAttributes collectionAttributes = new CollectionAttributes();
-			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
-			if (getMaxInactiveInterval().isNegative()) {
-				collectionAttributes.setExpireTime(0);
-			} else {
-				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
-						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
-				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
-			}
+			CollectionAttributes collectionAttributes = getCollectionAttributes();
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			String key = getSessionKey(sessionId);
@@ -709,6 +700,19 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 			}
 
 			this.delta.clear();
+		}
+
+		private CollectionAttributes getCollectionAttributes() {
+			CollectionAttributes collectionAttributes = new CollectionAttributes();
+			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
+			if (getMaxInactiveInterval().isNegative()) {
+				collectionAttributes.setExpireTime(0);
+			} else {
+				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
+						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
+				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
+			}
+			return collectionAttributes;
 		}
 	}
 
