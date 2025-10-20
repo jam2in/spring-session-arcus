@@ -179,7 +179,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 		return this.arcusClientPool;
 	}
 
-	private String getSessionKey(String sessionId) {
+	String getSessionKey(String sessionId) {
 		return this.prefix + "_sessions:" + sessionId;
 	}
 

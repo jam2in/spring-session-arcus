@@ -17,6 +17,13 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Collections;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+
+import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.collection.CollectionAttributes;
+
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
@@ -27,8 +34,16 @@ import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 @DirtiesContext
 class ArcusSessionRepositoryITests extends AbstractArcusITests {
 
+	private final ArcusSessionRepository sessionRepository;
+
+	private final ArcusClientPool arcusClientPool;
+
 	@Autowired
-	private ArcusSessionRepository sessionRepository;
+	public ArcusSessionRepositoryITests(ArcusSessionRepository sessionRepository,
+										ArcusClientPool arcusClientPool) {
+		this.sessionRepository = sessionRepository;
+		this.arcusClientPool = arcusClientPool;
+	}
 
 	@Test
 	void save_NewSession_ShouldSaveSession() {
@@ -183,6 +198,56 @@ class ArcusSessionRepositoryITests extends AbstractArcusITests {
 		String sessionId = UUID.randomUUID().toString();
 		this.sessionRepository.deleteById(sessionId);
 		assertThat(this.sessionRepository.findById(sessionId)).isNull();
+	}
+
+	@Test
+	void setMaxInactiveIntervalNegative() {
+		ArcusSession session = this.sessionRepository.createSession();
+		session.setMaxInactiveInterval(Duration.ofSeconds(-1));
+
+		this.sessionRepository.save(session);
+
+		ArcusSession loaded = this.sessionRepository.findById(session.getId());
+		assertThat(session.getMaxInactiveInterval()).isEqualTo(Duration.ofSeconds(-1));
+		assertThat(loaded).isNotNull();
+		assertThat(loaded.getMaxInactiveInterval()).isEqualTo(Duration.ofSeconds(-1));
+	}
+
+	@Test
+	void setMaxInactiveIntervalZero() {
+		ArcusSession session = this.sessionRepository.createSession();
+		session.setMaxInactiveInterval(Duration.ofSeconds(0));
+
+		this.sessionRepository.save(session);
+
+		ArcusSession loaded = this.sessionRepository.findById(session.getId());
+		assertThat(loaded).isNull();
+	}
+
+	@Test
+	void setMaxInactiveIntervalPositive() throws ExecutionException, InterruptedException {
+		ArcusSession session = this.sessionRepository.createSession();
+		session.setMaxInactiveInterval(Duration.ofSeconds(60));
+
+		this.sessionRepository.save(session);
+
+		ArcusSession loaded = this.sessionRepository.findById(session.getId());
+		assertThat(loaded).isNotNull();
+		CollectionAttributes attrForSession =
+				this.arcusClientPool.asyncGetAttr(this.sessionRepository.getSessionKey(session.getId())).get();
+		assertNotNull(attrForSession);
+		assertTrue(attrForSession.getExpireTime() > 0);
+	}
+
+	@Test
+	void setMaxInactiveIntervalOneMillis() {
+		ArcusSession session = this.sessionRepository.createSession();
+		session.setMaxInactiveInterval(Duration.ofMillis(1));
+
+		this.sessionRepository.save(session);
+
+		ArcusSession loaded = this.sessionRepository.findById(session.getId());
+		assertThat(loaded).isNull();
 	}
 
 	private ArcusSession createAndSaveSession(Instant lastAccessedTime) {
