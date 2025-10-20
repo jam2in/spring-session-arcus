@@ -15,25 +15,27 @@ dependencies {
     implementation "org.springframework:spring-context"
     implementation 'org.springframework.boot:spring-boot:3.2.4'
     implementation "org.springframework.boot:spring-boot-autoconfigure:3.2.4"
-    implementation "org.springframework.boot:spring-boot-configuration-processor:3.2.4"
-    implementation 'org.springframework.boot:spring-boot-starter-parent:3.2.4'
     implementation "org.springframework.session:spring-session-core:3.2.1"
     implementation "com.fasterxml.jackson.core:jackson-databind"
-    implementation "com.jam2in.arcus:arcus-java-client:1.13.4"
-    testImplementation "jakarta.servlet:jakarta.servlet-api"
+    implementation "com.jam2in.arcus:arcus-java-client:1.15.0"
+
+    annotationProcessor "org.springframework.boot:spring-boot-configuration-processor:3.2.4"
+
     testImplementation "org.assertj:assertj-core"
     testImplementation "org.junit.jupiter:junit-jupiter"
-    testImplementation "org.junit.jupiter:junit-jupiter-api"
+    testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine"
+
     testImplementation "org.mockito:mockito-core"
     testImplementation "org.mockito:mockito-junit-jupiter"
+
+    testImplementation "jakarta.servlet:jakarta.servlet-api"
     testImplementation "org.springframework:spring-web"
     testImplementation "org.springframework:spring-test"
-    testImplementation "org.springframework:spring-core-test"
     testImplementation "org.springframework.boot:spring-boot-starter-test"
-    testImplementation "org.springframework.security:spring-security-core"
     testImplementation "org.springframework.session:spring-session-data-redis"
+    testImplementation "org.springframework.security:spring-security-core"
+
     testImplementation "org.testcontainers:junit-jupiter"
-    testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine"
 }
 
 test {
@@ -53,10 +55,12 @@ sourceSets {
     integrationTest {
         java {
             srcDir file('src/integration-test/java')
-            resources.srcDir file('src/integration-test/resources')
-            compileClasspath += sourceSets.main.output + sourceSets.test.output + configurations.integrationTestCompile
-            runtimeClasspath += output + compileClasspath + configurations.integrationTestRuntime
         }
+        resources {
+            srcDir file('src/integration-test/resources')
+        }
+        compileClasspath = files(sourceSets.main.output, sourceSets.test.output, configurations.integrationTestCompile)
+        runtimeClasspath = files(output, compileClasspath, configurations.integrationTestRuntime)
     }
 }
 
