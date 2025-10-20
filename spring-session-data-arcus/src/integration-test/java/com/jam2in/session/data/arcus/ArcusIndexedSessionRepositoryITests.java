@@ -45,15 +45,20 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 
 	private static final String INDEX_NAME = FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME;
 
-	@Autowired
-	private ArcusIndexedSessionRepository repository;
+	private final ArcusIndexedSessionRepository repository;
 
-	@Autowired
-	private ArcusClientPool arcusClientPool;
+	private final ArcusClientPool arcusClientPool;
 
 	private SecurityContext context;
 
 	private SecurityContext changedContext;
+
+	@Autowired
+	public ArcusIndexedSessionRepositoryITests(ArcusIndexedSessionRepository repository,
+											   ArcusClientPool arcusClientPool) {
+		this.repository = repository;
+		this.arcusClientPool = arcusClientPool;
+	}
 
 	@BeforeEach
 	void setup() {
@@ -129,24 +134,6 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
-	void setMaxInactiveIntervalNegativeWithPrincipalIndex() {
-		String principalName = "setMaxInactiveIntervalNegativeWithPrincipalIndex" + UUID.randomUUID();
-		ArcusSession toSave = this.repository.createSession();
-		toSave.setMaxInactiveInterval(Duration.ofSeconds(-1));
-		toSave.setAttribute(INDEX_NAME, principalName);
-
-		this.repository.save(toSave);
-
-		ArcusSession session = this.repository.findById(toSave.getId());
-		Map<String, ArcusSession> sessions = this.repository.findByPrincipalName(principalName);
-
-
-		assertNotNull(session);
-		assertTrue(session.getMaxInactiveInterval().isNegative());
-		assertTrue(sessions.containsKey(toSave.getId()));
-	}
-
-	@Test
 	void setMaxInactiveIntervalNegativeNeverExpiresPrincipalIndex() throws ExecutionException, InterruptedException {
 		String principalName = "setMaxInactiveIntervalNegativeNeverExpiresPrincipalIndex" + UUID.randomUUID();
 		ArcusSession session1 = this.repository.createSession();
@@ -158,12 +145,19 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		ArcusSession session2 = this.repository.createSession();
 		session2.setMaxInactiveInterval(Duration.ofSeconds(60));
 		session2.setAttribute(INDEX_NAME, principalName);
+		this.repository.save(session2);
 
 		Map<String, ArcusSession> sessions = this.repository.findByPrincipalName(principalName);
-		CollectionAttributes attributes = this.arcusClientPool.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
+		CollectionAttributes attrForSession =
+				this.arcusClientPool.asyncGetAttr(this.repository.getSessionKey(session1.getId())).get();
+		CollectionAttributes attrForIndex =
+				this.arcusClientPool.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
 
+		assertEquals(2, sessions.size());
 		assertTrue(sessions.containsKey(session1.getId()));
-		assertEquals(0, attributes.getExpireTime());
+		assertTrue(sessions.containsKey(session2.getId()));
+		assertEquals(0, attrForSession.getExpireTime());
+		assertEquals(0, attrForIndex.getExpireTime());
 	}
 
 	@Test
@@ -177,7 +171,7 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
-	void setMaxInactiveIntervalZeroWithPrincipalIndex() {
+	void setMaxInactiveIntervalZeroWithPrincipalIndex() throws ExecutionException, InterruptedException {
 		String principalName = "setMaxInactiveIntervalZeroWithPrincipalIndex" + UUID.randomUUID();
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setMaxInactiveInterval(Duration.ofSeconds(0));
@@ -185,8 +179,45 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 
 		this.repository.save(toSave);
 
+		CollectionAttributes attrForIndex = this.arcusClientPool
+				.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
 		assertThat(this.repository.findById(toSave.getId())).isNull();
 		assertFalse(this.repository.findByPrincipalName(principalName).containsKey(toSave.getId()));
+		assertEquals(1, attrForIndex.getCount());
+	}
+
+	@Test
+	void setMaxInactiveIntervalOneMillis() throws ExecutionException, InterruptedException {
+		String principalName = "setMaxInactiveIntervalOneMillis" + UUID.randomUUID();
+		ArcusSession toSave = this.repository.createSession();
+		toSave.setMaxInactiveInterval(Duration.ofMillis(1));
+		toSave.setAttribute(INDEX_NAME, principalName);
+
+		this.repository.save(toSave);
+
+		CollectionAttributes attrForIndex = this.arcusClientPool
+				.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
+		assertThat(this.repository.findById(toSave.getId())).isNull();
+		assertFalse(this.repository.findByPrincipalName(principalName).containsKey(toSave.getId()));
+		assertEquals(1, attrForIndex.getCount());
+	}
+
+	@Test
+	void setMaxInactiveIntervalNegativeAndChangeId() {
+		ArcusSession toSave = this.repository.createSession();
+		toSave.setMaxInactiveInterval(Duration.ofSeconds(-10));
+
+		this.repository.save(toSave);
+
+		String originalId = toSave.getId();
+		toSave.changeSessionId();
+
+		assertThatNoException().isThrownBy(() -> this.repository.save(toSave));
+
+		assertThat(this.repository.findById(originalId)).isNull();
+		ArcusSession newSession = this.repository.findById(toSave.getId());
+		assertThat(newSession).isNotNull();
+		assertEquals(-10, newSession.getMaxInactiveInterval().getSeconds());
 	}
 
 	@Test
