@@ -23,7 +23,7 @@ import org.springframework.session.SessionRepository;
 import org.springframework.session.config.SessionRepositoryCustomizer;
 import org.springframework.session.data.redis.RedisSessionRepository;
 import org.springframework.session.web.http.SessionRepositoryFilter;
-import org.testcontainers.containers.DockerComposeContainer;
+import org.testcontainers.containers.ComposeContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -36,12 +36,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers(disabledWithoutDocker = true)
 class ArcusSessionAutoConfigurationTests {
 
+	private static final File file = new File("src/integration-test/resources/docker-compose.yml");
+
 	@Container
 	@ClassRule
-	public static DockerComposeContainer container =
-			new DockerComposeContainer(new File("src/test/resources/docker-compose.yml"))
-					.withExposedService("zoo1", 2181, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)))
-					.withExposedService("cache1", 11211, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)));
+	public static final ComposeContainer container = new ComposeContainer(file)
+			.withExposedService("cache1", 11211, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)))
+			.withExposedService("cache2", 11212, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)))
+			.withExposedService("cache3", 11213, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)));
 
 	protected final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
 			.withConfiguration(AutoConfigurations.of(SessionAutoConfiguration.class, ArcusSessionAutoConfiguration.class));
