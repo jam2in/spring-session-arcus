@@ -45,6 +45,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import java.util.stream.Collectors;
 
@@ -352,7 +354,7 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 	 * @return the Hash key for this session by prefixing it appropriately.
 	 */
 	String getSessionKey(String sessionId) {
-		return this.prefix + "_sessions:" + sessionId;
+		return this.prefix + ":" + sessionId;
 	}
 
 	/**
@@ -737,8 +739,8 @@ public class ArcusIndexedSessionRepository implements FindByIndexNameSessionRepo
 
 	static <T> T getFromFuture(Future<T> future) {
 		try {
-			return future.get();
-		} catch (ExecutionException | InterruptedException e) {
+			return future.get(1600, TimeUnit.MILLISECONDS);
+		} catch (ExecutionException | InterruptedException | TimeoutException e) {
 			future.cancel(true);
 			if (e instanceof InterruptedException) {
 				Thread.currentThread().interrupt();

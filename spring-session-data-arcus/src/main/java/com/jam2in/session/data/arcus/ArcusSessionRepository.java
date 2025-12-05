@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 
 /**
@@ -138,7 +140,6 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 		session.save();
 	}
 
-
 	@Override
 	public ArcusSession findById(String sessionId) {
 		String key = getSessionKey(sessionId);
@@ -180,7 +181,7 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 	}
 
 	String getSessionKey(String sessionId) {
-		return this.prefix + "_sessions:" + sessionId;
+		return this.prefix + ":" + sessionId;
 	}
 
 	private static String getAttributeKey(String attributeName) {
@@ -328,10 +329,21 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 					// set new session id to original session
 					CollectionAttributes collectionAttributes = getCollectionAttributes();
 					saveChangedSession(sessionIdKey, originalSession, collectionAttributes);
-					deleteOldSession(originalSessionIdKey);
+					removeOriginSession(originalSessionIdKey);
 				}
 				this.originalSessionId = getId();
 			}
+		}
+
+		private Map<String, Object> getOriginalSession(String originalSessionIdKey) {
+			CollectionFuture<Map<String, Object>> getFuture = ArcusSessionRepository.this
+					.arcusClientPool.asyncMopGet(originalSessionIdKey, false, false);
+
+			Map<String, Object> originalSession = getFromFuture(getFuture);
+			if (originalSession == null) {
+				throw new ArcusSystemException("no session data from session id: " + this.originalSessionId);
+			}
+			return originalSession;
 		}
 
 		private void saveChangedSession(String sessionIdKey, Map<String, Object> originalSession,
@@ -345,24 +357,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 			}
 		}
 
-		private Map<String, Object> getOriginalSession(String originalSessionIdKey) {
-			CollectionFuture<Map<String, Object>> getFuture = ArcusSessionRepository.this
-					.arcusClientPool.asyncMopGet(originalSessionIdKey, true, false);
-
-			Map<String, Object> originalSession = getFromFuture(getFuture);
-			if (originalSession == null) {
-				throw new ArcusSystemException("no session data from session id: " + this.originalSessionId);
-			}
-			return originalSession;
-		}
-
-		private void deleteOldSession(String originalSessionIdKey) {
-			OperationFuture<Boolean> deleteFuture = ArcusSessionRepository.this.arcusClientPool.delete(originalSessionIdKey);
-
-			Boolean succeed = getFromFuture(deleteFuture);
-			if (succeed == null) {
-				throw new ArcusSystemException("Failed to delete old session: " + this.originalSessionId);
-			}
+		private void removeOriginSession(String originalSessionIdKey) {
+			getFromFuture(ArcusSessionRepository.this.arcusClientPool.delete(originalSessionIdKey));
 		}
 
 		private void saveDelta() {
@@ -370,13 +366,13 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 				return;
 			}
 			String key = getSessionKey(getId());
-			Map<String, Object> session = getSession(getSessionKey(getId()));
+			Map<String, Object> session = getSession(key);
 
 			CollectionAttributes collectionAttributes = getCollectionAttributes();
 			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
+			// if there's no session yet, create new session
 			if (CollectionUtils.isEmpty(session)) {
-				// if there's no session yet, create new session
 				CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
 						arcusClientPool.asyncMopPipedInsertBulk(key, deltaMap, collectionAttributes);
 
@@ -440,8 +436,8 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 	static <T> T getFromFuture(Future<T> future) {
 		try {
-			return future.get();
-		} catch (ExecutionException | InterruptedException e) {
+			return future.get(1600, TimeUnit.MILLISECONDS);
+		} catch (ExecutionException | InterruptedException | TimeoutException e) {
 			future.cancel(true);
 			if (e instanceof InterruptedException) {
 				Thread.currentThread().interrupt();
