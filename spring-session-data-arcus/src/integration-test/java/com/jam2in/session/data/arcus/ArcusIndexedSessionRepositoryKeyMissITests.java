@@ -124,7 +124,7 @@ public class ArcusIndexedSessionRepositoryKeyMissITests extends AbstractArcusITe
 			try {
 				return this.delegate.apply(sessionId, map);
 			} catch (IllegalStateException ex) {
-				this.arcusClientPool.delete("spring_session_sessions:" + sessionId);
+				this.arcusClientPool.delete("spring_session:" + sessionId);
 				return null;
 			}
 		}

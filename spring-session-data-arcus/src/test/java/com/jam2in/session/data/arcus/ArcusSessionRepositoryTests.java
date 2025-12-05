@@ -197,10 +197,10 @@ class ArcusSessionRepositoryTests {
 		given(this.arcusClientPool.asyncMopPipedInsertBulk(any(), anyMap(), any()))
 				.willReturn(collectionFuture);
 
-		this.sessionRepository.setArcusKeyPrefix("custom");
+		this.sessionRepository.setArcusKeyPrefix("custom_session");
 		ArcusSession session = this.sessionRepository.createSession();
 		this.sessionRepository.save(session);
-		String key = "custom_sessions:" + session.getId();
+		String key = "custom_session:" + session.getId();
 		verify(this.arcusClientPool).asyncMopGet(eq(key), eq(false), eq(false));
 		verify(this.arcusClientPool).asyncMopPipedInsertBulk(eq(key), this.delta.capture(), this.collectionAttributes.capture());
 		assertThat(this.delta.getValue()).hasSize(3);
@@ -541,7 +541,7 @@ class ArcusSessionRepositoryTests {
 	}
 
 	private static String getSessionKey(String sessionId) {
-		return "spring_session_sessions:" + sessionId;
+		return "spring_session:" + sessionId;
 	}
 
 	private static Map<String, Object> mapOf(Object... objects) {

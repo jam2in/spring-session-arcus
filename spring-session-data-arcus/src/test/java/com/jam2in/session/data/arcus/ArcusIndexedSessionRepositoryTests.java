@@ -793,7 +793,7 @@ class ArcusIndexedSessionRepositoryTests {
 		this.arcusRepository.save(session);
 
 		String id = session.getId();
-		verify(this.arcusClientPool, atLeastOnce()).asyncSetAttr(eq(prefix + "_sessions:" + id),
+		verify(this.arcusClientPool, atLeastOnce()).asyncSetAttr(eq(prefix + ":" + id),
 				this.collectionAttributes.capture());
 	}
 
@@ -966,7 +966,7 @@ class ArcusIndexedSessionRepositoryTests {
 	}
 
 	private String getKey(String id) {
-		return "spring_session_sessions:" + id;
+		return "spring_session:" + id;
 	}
 
 	private Map<String, Object> map(Object... objects) {

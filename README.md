@@ -238,7 +238,7 @@ You can use the following attributes to customize the configuration:
 Arcus stores session information into a map structure, so it can be retrieved by using `mop get <key> 0 0` command.
 The example of session data is shown below. session attributes are optional and can be added or removed by HttpSession API.
 ```bash
-> mop get spring_session_sessions:3b190928-a109-459f-bed2-7e2f42a7839c 0 0
+> mop get spring_session:3b190928-a109-459f-bed2-7e2f42a7839c 0 0
 VALUE 0 5
 sessionAttr:principal 24 java.lang.String|"user1"
 sessionAttr:authorities 65 java.util.Collections$UnmodifiableRandomAccessList|["ROLE_ADMIN"]
@@ -251,7 +251,7 @@ END
 Expire time of session data is managed by Arcus itself, and it can be retrieved by using `getattr <key> expiretime` command.
 The expiration time is set to Unix time, which is the last access time plus the maximum inactivity interval.
 ```bash
-> getattr spring_session_sessions:3b190928-a109-459f-bed2-7e2f42a7839c expiretime
+> getattr spring_session:3b190928-a109-459f-bed2-7e2f42a7839c expiretime
 ```
 
 ## ArcusIndexedSessionRepository
@@ -286,7 +286,7 @@ You can use the following attributes to customize the configuration:
 Arcus stores session information into a map structure, so it can be retrieved by using `mop get <key> 0 0` command.
 The example of session data is shown below. session attributes are optional and can be added or removed by HttpSession API.
 ```bash
-> mop get spring_session_sessions:aa267e38-8cce-475d-b775-1a0e16a9e896 0 0
+> mop get spring_session:aa267e38-8cce-475d-b775-1a0e16a9e896 0 0
 VALUE 0 6
 sessionAttr:principal 24 java.lang.String|"user1"
 sessionAttr:org.springframework.session.FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME 24 java.lang.String|"user1"
@@ -300,7 +300,7 @@ END
 Expire time of session data is managed by Arcus itself, and it can be retrieved by using `getattr <key> expiretime` command.
 The expiration time is set to Unix time, which is the last access time plus the maximum inactivity interval.
 ```bash
-> getattr spring_session_sessions:aa267e38-8cce-475d-b775-1a0e16a9e896 expiretime
+> getattr spring_session:aa267e38-8cce-475d-b775-1a0e16a9e896 expiretime
 ```
 
 **Index Information**
