@@ -26,7 +26,6 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration
@@ -57,14 +56,6 @@ class ArcusSessionRepositoryITests extends AbstractArcusITests {
 	@Test
 	void save_LastAccessedTimeInPast_ShouldExpireSession() {
 		assertThat(createAndSaveSession(Instant.EPOCH)).isNull();
-	}
-
-	@Test
-	void save_DeletedSession_ShouldThrowException() {
-		ArcusSession session = createAndSaveSession(Instant.now());
-		this.sessionRepository.deleteById(session.getId());
-		assertThatIllegalStateException().isThrownBy(() -> this.sessionRepository.save(session))
-				.withMessage("Session was invalidated");
 	}
 
 	@Test
@@ -144,37 +135,6 @@ class ArcusSessionRepositoryITests extends AbstractArcusITests {
 		this.sessionRepository.save(session);
 		this.sessionRepository.save(session);
 		assertThat(this.sessionRepository.findById(newSessionId)).isNotNull();
-		assertThat(this.sessionRepository.findById(originalSessionId)).isNull();
-	}
-
-	@Test
-	void save_ChangeSessionIdOnDeletedSession_ShouldThrowException() {
-		ArcusSession session = createAndSaveSession(Instant.now());
-		String originalSessionId = session.getId();
-		this.sessionRepository.deleteById(originalSessionId);
-		updateSession(session, Instant.now(), "attribute1", "value1");
-		String newSessionId = session.changeSessionId();
-		assertThatIllegalStateException().isThrownBy(() -> this.sessionRepository.save(session))
-				.withMessage("Session was invalidated");
-		assertThat(this.sessionRepository.findById(newSessionId)).isNull();
-		assertThat(this.sessionRepository.findById(originalSessionId)).isNull();
-	}
-
-	@Test
-	void save_ChangeSessionIdConcurrent_ShouldThrowException() {
-		ArcusSession copy1 = createAndSaveSession(Instant.now());
-		String originalSessionId = copy1.getId();
-		ArcusSession copy2 = this.sessionRepository.findById(originalSessionId);
-		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
-		updateSession(copy1, now.plusSeconds(1L), "attribute2", "value2");
-		String newSessionId1 = copy1.changeSessionId();
-		this.sessionRepository.save(copy1);
-		updateSession(copy2, now.plusSeconds(2L), "attribute3", "value3");
-		String newSessionId2 = copy2.changeSessionId();
-		assertThatIllegalStateException().isThrownBy(() -> this.sessionRepository.save(copy2))
-				.withMessage("Session was invalidated");
-		assertThat(this.sessionRepository.findById(newSessionId1)).isNotNull();
-		assertThat(this.sessionRepository.findById(newSessionId2)).isNull();
 		assertThat(this.sessionRepository.findById(originalSessionId)).isNull();
 	}
 

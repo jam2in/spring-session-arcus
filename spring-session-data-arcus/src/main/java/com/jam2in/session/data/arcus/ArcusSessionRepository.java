@@ -127,16 +127,6 @@ public class ArcusSessionRepository implements SessionRepository<ArcusSessionRep
 
 	@Override
 	public void save(ArcusSession session) {
-		if (!session.isNew) {
-			String key = getSessionKey(session.hasChangedSessionId() ? session.originalSessionId : session.getId());
-			CollectionFuture<CollectionAttributes> future = this.arcusClientPool.asyncGetAttr(key);
-
-			boolean sessionExists = getFromFuture(future) != null;
-
-			if (!sessionExists) {
-				throw new IllegalStateException("Session was invalidated");
-			}
-		}
 		session.save();
 	}
 
