@@ -245,7 +245,7 @@ class ArcusIndexedSessionRepositoryTests {
 		this.arcusRepository.save(session);
 
 		verify(this.arcusClientPool, times(1)).asyncMopPipedInsertBulk(anyString(), this.delta.capture(), this.collectionAttributes.capture());
-		assertThat(this.delta.getValue()).isEqualTo(map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
+		assertThat(this.delta.getValue()).isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
 				arcusSessionSerializer.toJson(session.getAttribute(attrName))));
 	}
 
@@ -275,7 +275,7 @@ class ArcusIndexedSessionRepositoryTests {
 
 		verify(this.arcusClientPool, times(1)).asyncMopPipedUpdateBulk(anyString(), this.delta.capture());
 		assertThat(this.delta.getValue())
-				.isEqualTo(map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
+				.isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
 						byte[].class.getName() + "|" + objectMapper.writeValueAsString(new byte[0])));
 	}
 
@@ -369,9 +369,9 @@ class ArcusIndexedSessionRepositoryTests {
 		expected.setAttribute(attribute2, null);
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
-						map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attribute1),
+						map(ArcusIndexedSessionRepository.getAttributeKey(attribute1),
 								arcusSessionSerializer.toJson(expected.getAttribute(attribute1)),
-								ArcusIndexedSessionRepository.getSessionAttrNameKey(attribute2),
+								ArcusIndexedSessionRepository.getAttributeKey(attribute2),
 								arcusSessionSerializer.toJson(expected.getAttribute(attribute2)),
 								ArcusSessionMapper.CREATION_TIME_KEY,
 								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
@@ -508,7 +508,7 @@ class ArcusIndexedSessionRepositoryTests {
 		expected.setAttribute(attrName, "attrValue");
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
-						map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
+						map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
 								arcusSessionSerializer.toJson(expected.getAttribute(attrName)),
 								ArcusSessionMapper.CREATION_TIME_KEY,
 								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
@@ -535,7 +535,7 @@ class ArcusIndexedSessionRepositoryTests {
 		expected.setAttribute(attrName, "attrValue");
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
-						map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
+						map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
 								arcusSessionSerializer.toJson(expected.getAttribute(attrName)),
 								ArcusSessionMapper.CREATION_TIME_KEY,
 								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
@@ -674,7 +674,7 @@ class ArcusIndexedSessionRepositoryTests {
 		verify(this.arcusClientPool, never()).asyncMopPipedUpdateBulk(anyString(), this.delta.capture());
 		Map<String, Object> delta = this.delta.getValue();
 		assertThat(delta).hasSize(1)
-				.isEqualTo(map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
+				.isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
 						arcusSessionSerializer.toJson(session.getAttribute(attrName))));
 	}
 
@@ -705,7 +705,7 @@ class ArcusIndexedSessionRepositoryTests {
 		Map<String, Object> delta = this.delta.getValue();
 		assertThat(delta)
 				.hasSize(1)
-				.isEqualTo(map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attrName),
+				.isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
 						arcusSessionSerializer.toJson(session.getAttribute(attrName))));
 	}
 
@@ -765,7 +765,7 @@ class ArcusIndexedSessionRepositoryTests {
 	@Test
 	void setFlushModeNull() {
 		assertThatIllegalArgumentException().isThrownBy(() -> this.arcusRepository.setFlushMode(null))
-				.withMessage("flushMode cannot be null");
+				.withMessage("flushMode must not be null");
 	}
 
 	@Test
@@ -946,9 +946,9 @@ class ArcusIndexedSessionRepositoryTests {
 		expected.setAttribute(attribute2, null);
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
-						map(ArcusIndexedSessionRepository.getSessionAttrNameKey(attribute1),
+						map(ArcusIndexedSessionRepository.getAttributeKey(attribute1),
 								arcusSessionSerializer.toJson(expected.getAttribute(attribute1)),
-								ArcusIndexedSessionRepository.getSessionAttrNameKey(attribute2),
+								ArcusIndexedSessionRepository.getAttributeKey(attribute2),
 								arcusSessionSerializer.toJson(expected.getAttribute(attribute2)),
 								ArcusSessionMapper.CREATION_TIME_KEY,
 								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),

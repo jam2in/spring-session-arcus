@@ -22,10 +22,8 @@ import java.util.concurrent.ExecutionException;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.CollectionAttributes;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration
@@ -98,6 +96,19 @@ class ArcusSessionRepositoryITests extends AbstractArcusITests {
 		this.sessionRepository.save(session);
 		assertThat(this.sessionRepository.findById(newSessionId)).isNotNull();
 		assertThat(this.sessionRepository.findById(originalSessionId)).isNull();
+	}
+
+	@Test
+	void save_ChangeSessionIdWithoutOriginalId_Skip() {
+		ArcusSession session = createAndSaveSession(Instant.now());
+		String originalSessionId = session.getId();
+		this.sessionRepository.deleteById(originalSessionId);
+		assertThat(this.sessionRepository.findById(originalSessionId)).isNull();
+
+		String newSessionId = session.changeSessionId();
+		assertThrows(ArcusSystemException.class, () -> this.sessionRepository.save(session));
+		ArcusSession sessionresult = this.sessionRepository.findById(newSessionId);
+		assertThat(sessionresult).isNull();
 	}
 
 	@Test
