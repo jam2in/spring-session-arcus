@@ -31,10 +31,7 @@ import java.util.concurrent.ExecutionException;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNoException;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.*;
 
 @ExtendWith(SpringExtension.class)
 @ContextConfiguration
@@ -719,18 +716,22 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
-	void changeSessionIdWhenSessionIsDeleted() {
+	void changeSessionIdFailIfSessionIsDeleted() {
+		String principalName = "changeSessionIdFailIfSessionIsDeleted" + UUID.randomUUID();
 		ArcusSession toSave = this.repository.createSession();
+		toSave.setAttribute(INDEX_NAME, principalName);
 		String sessionId = toSave.getId();
 		this.repository.save(toSave);
+		assertThat(this.repository.findByIndexNameAndIndexValue(INDEX_NAME, principalName).size()).isEqualTo(1);
 
 		this.repository.deleteById(sessionId);
 
 		toSave.changeSessionId();
-		this.repository.save(toSave);
+		assertThrows(ArcusSystemException.class, () -> this.repository.save(toSave));
 
 		assertThat(this.repository.findById(toSave.getId())).isNull();
 		assertThat(this.repository.findById(sessionId)).isNull();
+		assertThat(this.repository.findByIndexNameAndIndexValue(INDEX_NAME, principalName).size()).isEqualTo(0);
 	}
 
 	@Test
@@ -745,7 +746,7 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		copy1.changeSessionId();
 		this.repository.save(copy1);
 		copy2.changeSessionId();
-		this.repository.save(copy2);
+		assertThrows(ArcusSystemException.class, () -> this.repository.save(copy2));
 
 		assertThat(this.repository.findById(originalId)).isNull();
 		assertThat(this.repository.findById(copy1.getId())).isNotNull();
@@ -753,7 +754,7 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
-	void saveChangeSessionIdWhenFailedRenameOperationExceptionThenIgnoreError() {
+	void saveChangeSessionIdWhenOriginalKeyMissThenSkip() {
 		ArcusSession toSave = this.repository.createSession();
 		String sessionId = toSave.getId();
 
@@ -762,7 +763,7 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 		this.repository.deleteById(sessionId);
 		session.changeSessionId();
 
-		assertThatNoException().isThrownBy(() -> this.repository.save(session));
+		assertThrows(ArcusSystemException.class,() -> this.repository.save(session));
 	}
 
 	private String getSecurityName() {
