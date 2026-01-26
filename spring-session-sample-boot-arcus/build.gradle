@@ -29,24 +29,20 @@ sourceSets {
 
 dependencies {
     implementation(project(":spring-session-data-arcus"))
-    implementation 'com.jam2in.arcus:arcus-java-client:1.13.4'
-    implementation "org.springframework.boot:spring-boot-starter-web"
-    implementation "org.springframework.boot:spring-boot-starter-thymeleaf"
-    implementation "org.springframework.boot:spring-boot-starter-security"
-    implementation "org.springframework.boot:spring-boot-devtools"
-    implementation "nz.net.ultraq.thymeleaf:thymeleaf-layout-dialect"
+    implementation "org.springframework.boot:spring-boot-starter-thymeleaf:3.2.0"
+    implementation "org.springframework.boot:spring-boot-starter-security:3.2.0"
+    implementation "org.springframework.boot:spring-boot-devtools:3.2.0"
+    implementation "nz.net.ultraq.thymeleaf:thymeleaf-layout-dialect:3.3.0"
     implementation "org.webjars:bootstrap:2.3.2"
     implementation "org.webjars:html5shiv:3.7.3-1"
-    implementation "org.webjars:webjars-locator-core"
+    implementation "org.webjars:webjars-locator-core:0.55"
 
-    testImplementation "org.springframework.boot:spring-boot-starter-test"
-    testImplementation "org.junit.jupiter:junit-jupiter-api"
-    testRuntimeOnly "org.junit.jupiter:junit-jupiter-engine"
-    implementation "org.testcontainers:testcontainers"
+    testImplementation "org.springframework.boot:spring-boot-starter-test:3.2.0"
+    testImplementation "org.testcontainers:junit-jupiter:1.21.4"
 
-    integrationTestCompile "org.seleniumhq.selenium:htmlunit-driver"
-    integrationTestCompile "org.seleniumhq.selenium:selenium-support"
-    integrationTestCompile "org.testcontainers:testcontainers"
+    integrationTestCompile "org.seleniumhq.selenium:htmlunit-driver:4.13.0"
+    integrationTestCompile "org.seleniumhq.selenium:selenium-support:4.14.1"
+    integrationTestCompile "org.testcontainers:junit-jupiter:1.21.4"
 }
 
 test {
