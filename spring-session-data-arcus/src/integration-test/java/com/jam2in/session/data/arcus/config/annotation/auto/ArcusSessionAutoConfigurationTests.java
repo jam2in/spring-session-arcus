@@ -41,9 +41,12 @@ class ArcusSessionAutoConfigurationTests {
 	@Container
 	@ClassRule
 	public static final ComposeContainer container = new ComposeContainer(file)
-			.withExposedService("cache1", 11211, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)))
-			.withExposedService("cache2", 11212, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)))
-			.withExposedService("cache3", 11213, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)));
+			.withExposedService("cache1", 11211, Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(3)))
+			.withExposedService("cache2", 11212, Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(3)))
+			.withExposedService("cache3", 11213, Wait.forListeningPort().withStartupTimeout(Duration.ofMinutes(3)))
+			.withLocalCompose(true)
+			.withBuild(true)
+			.withStartupTimeout(Duration.ofMinutes(5));
 
 	protected final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
 			.withConfiguration(AutoConfigurations.of(SessionAutoConfiguration.class, ArcusSessionAutoConfiguration.class));
