@@ -29,8 +29,10 @@ sourceSets {
 
 dependencies {
     implementation(project(":spring-session-data-arcus"))
-    implementation "org.springframework.boot:spring-boot-starter-thymeleaf:3.2.0"
+    implementation "org.springframework.boot:spring-boot-starter-web:3.2.0"
     implementation "org.springframework.boot:spring-boot-starter-security:3.2.0"
+    implementation "org.springframework.boot:spring-boot-starter-thymeleaf:3.2.0"
+    implementation "com.fasterxml.jackson.core:jackson-databind:2.15.3"
     implementation "org.springframework.boot:spring-boot-devtools:3.2.0"
     implementation "nz.net.ultraq.thymeleaf:thymeleaf-layout-dialect:3.3.0"
     implementation "org.webjars:bootstrap:2.3.2"
@@ -39,10 +41,12 @@ dependencies {
 
     testImplementation "org.springframework.boot:spring-boot-starter-test:3.2.0"
     testImplementation "org.testcontainers:junit-jupiter:1.21.4"
+    testImplementation "org.testcontainers:testcontainers:1.21.4"
 
     integrationTestCompile "org.seleniumhq.selenium:htmlunit-driver:4.13.0"
     integrationTestCompile "org.seleniumhq.selenium:selenium-support:4.14.1"
     integrationTestCompile "org.testcontainers:junit-jupiter:1.21.4"
+    integrationTestCompile "org.testcontainers:testcontainers:1.21.4"
 }
 
 test {
