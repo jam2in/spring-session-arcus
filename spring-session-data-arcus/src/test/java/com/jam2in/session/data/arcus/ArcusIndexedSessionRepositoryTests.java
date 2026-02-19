@@ -66,6 +66,9 @@ class ArcusIndexedSessionRepositoryTests {
 	@Captor
 	private ArgumentCaptor<CollectionAttributes> collectionAttributes;
 
+	@Captor
+	private ArgumentCaptor<String> removeAttributeKey;
+
 	private MapSession cached;
 
 	private ArcusIndexedSessionRepository arcusRepository;
@@ -250,12 +253,8 @@ class ArcusIndexedSessionRepositoryTests {
 	}
 
 	@Test
-	void saveRemoveAttribute() throws JsonProcessingException {
+	void saveRemoveAttribute() {
 		String attrName = "attrName";
-		CollectionFuture<Map<Integer, CollectionOperationStatus>> updateFuture =
-				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
-		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
-				.willReturn(updateFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
@@ -267,16 +266,17 @@ class ArcusIndexedSessionRepositoryTests {
 						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
 						ArcusSessionMapper.ATTRIBUTE_PREFIX + attrName, arcusSessionSerializer.toJson("value1"))), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
+		given(this.arcusClientPool.asyncMopDelete(anyString(), anyString(), eq(false))).willReturn(
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		ArcusSession session = this.arcusRepository.new ArcusSession(new MapSession(), false);
 		session.removeAttribute(attrName);
 
 		this.arcusRepository.save(session);
 
-		verify(this.arcusClientPool, times(1)).asyncMopPipedUpdateBulk(anyString(), this.delta.capture());
-		assertThat(this.delta.getValue())
-				.isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
-						byte[].class.getName() + "|" + objectMapper.writeValueAsString(new byte[0])));
+		verify(this.arcusClientPool, times(1)).asyncMopDelete(anyString(), this.removeAttributeKey.capture(), eq(false));
+		String attributeKey = removeAttributeKey.getValue();
+		assertEquals("sessionAttr:" + attrName, attributeKey);
 	}
 
 	@Test
@@ -371,8 +371,6 @@ class ArcusIndexedSessionRepositoryTests {
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
 						map(ArcusIndexedSessionRepository.getAttributeKey(attribute1),
 								arcusSessionSerializer.toJson(expected.getAttribute(attribute1)),
-								ArcusIndexedSessionRepository.getAttributeKey(attribute2),
-								arcusSessionSerializer.toJson(expected.getAttribute(attribute2)),
 								ArcusSessionMapper.CREATION_TIME_KEY,
 								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
 								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
@@ -696,17 +694,17 @@ class ArcusIndexedSessionRepositoryTests {
 						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
 						ArcusSessionMapper.ATTRIBUTE_PREFIX + attrName, arcusSessionSerializer.toJson("value1"))), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
+		given(this.arcusClientPool.asyncMopDelete(anyString(), anyString(), eq(false))).willReturn(
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 
 		this.arcusRepository.setFlushMode(FlushMode.IMMEDIATE);
 		ArcusSession session = this.arcusRepository.createSession();
 		session.removeAttribute(attrName);
 
-		verify(this.arcusClientPool, times(2)).asyncMopPipedUpdateBulk(anyString(), this.delta.capture());
-		Map<String, Object> delta = this.delta.getValue();
-		assertThat(delta)
-				.hasSize(1)
-				.isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
-						arcusSessionSerializer.toJson(session.getAttribute(attrName))));
+		verify(this.arcusClientPool, times(1)).asyncMopPipedUpdateBulk(anyString(), this.delta.capture());
+		verify(this.arcusClientPool, times(1)).asyncMopDelete(anyString(), this.removeAttributeKey.capture(), eq(false));
+		String attributeKey = removeAttributeKey.getValue();
+		assertEquals("sessionAttr:" + attrName, attributeKey);
 	}
 
 	@Test
@@ -948,8 +946,6 @@ class ArcusIndexedSessionRepositoryTests {
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
 						map(ArcusIndexedSessionRepository.getAttributeKey(attribute1),
 								arcusSessionSerializer.toJson(expected.getAttribute(attribute1)),
-								ArcusIndexedSessionRepository.getAttributeKey(attribute2),
-								arcusSessionSerializer.toJson(expected.getAttribute(attribute2)),
 								ArcusSessionMapper.CREATION_TIME_KEY,
 								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
 								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,

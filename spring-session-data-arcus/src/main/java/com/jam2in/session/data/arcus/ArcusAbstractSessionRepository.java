@@ -21,7 +21,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -445,34 +447,46 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 			Map<String, Object> session = getSession(key);
 
 			CollectionAttributes collectionAttributes = getCollectionAttributes();
-			Map<String, Object> deltaMap = arcusSessionSerializer.serializeMap(this.delta);
 
 			// if there's no session yet, create new session
 			if (CollectionUtils.isEmpty(session)) {
-				CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
-						arcusClientPool.asyncMopPipedInsertBulk(key, deltaMap, collectionAttributes);
+				Map<String, Object> toCreate = new HashMap<>();
+				delta.forEach((k, v) -> {
+					if (v != null) {
+						toCreate.put(k, v);
+					}
+				});
 
-				Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
-				if (!CollectionUtils.isEmpty(map)) {
-					throw new ArcusSystemException("Failed to save session data: " + map.values());
+				if (!toCreate.isEmpty()) {
+					CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
+							arcusClientPool.asyncMopPipedInsertBulk(key,
+									arcusSessionSerializer.serializeMap(toCreate), collectionAttributes);
+
+					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
+					if (!CollectionUtils.isEmpty(map)) {
+						throw new ArcusSystemException("Failed to save session data: " + map.values());
+					}
 				}
-			}
-			else {
+			} else {
 				// update original session
 				Map<String, Object> toInsert = new HashMap<>();
 				Map<String, Object> toUpdate = new HashMap<>();
-				deltaMap.forEach((key1, value) -> {
+				List<String> toDelete = new ArrayList<>();
+				delta.forEach((key1, value) -> {
 					if (session.containsKey(key1)) {
-						toUpdate.put(key1, value);
-					}
-					else {
+						if (value == null) {
+							toDelete.add(key1);
+						} else {
+							toUpdate.put(key1, value);
+						}
+					} else if (value != null) {
 						toInsert.put(key1, value);
 					}
 				});
 
 				if (!toInsert.isEmpty()) {
 					CollectionFuture<Map<Integer, CollectionOperationStatus>> future = ArcusAbstractSessionRepository.this
-							.arcusClientPool.asyncMopPipedInsertBulk(key, toInsert, collectionAttributes);
+							.arcusClientPool.asyncMopPipedInsertBulk(key, arcusSessionSerializer.serializeMap(toInsert), collectionAttributes);
 					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 					if (!CollectionUtils.isEmpty(map)) {
 						throw new ArcusSystemException("Failed to insert session data: " + map);
@@ -481,11 +495,17 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 
 				if (!toUpdate.isEmpty()) {
 					CollectionFuture<Map<Integer, CollectionOperationStatus>> future = ArcusAbstractSessionRepository.this
-							.arcusClientPool.asyncMopPipedUpdateBulk(key, toUpdate);
+							.arcusClientPool.asyncMopPipedUpdateBulk(key, arcusSessionSerializer.serializeMap(toUpdate));
 					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 					if (!CollectionUtils.isEmpty(map)) {
 						throw new ArcusSystemException("Failed to update session data: " + map);
 					}
+				}
+
+				for (String mkey : toDelete) {
+					CollectionFuture<Boolean> future = ArcusAbstractSessionRepository.this
+							.arcusClientPool.asyncMopDelete(key, mkey, false);
+					getFromFuture(future);
 				}
 
 				CollectionFuture<Boolean> setAttrFuture = ArcusAbstractSessionRepository.this.arcusClientPool
@@ -496,7 +516,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 				}
 			}
 
-			 saveSessionIdIndex(this.delta);
+			saveSessionIdIndex(this.delta);
 
 			this.delta.clear();
 		}
@@ -510,8 +530,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 			collectionAttributes.setOverflowAction(CollectionOverflowAction.error);
 			if (getMaxInactiveInterval().isNegative()) {
 				collectionAttributes.setExpireTime(0);
-			}
-			else {
+			} else {
 				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
 						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
 				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));

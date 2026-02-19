@@ -46,7 +46,7 @@ public class ArcusSessionSerializer {
 			if (target != null) {
 				return target.getClass().getName() + "|" + objectMapper.writeValueAsString(target);
 			} else {
-				return BYTE_CLASS_NAME + "|" + objectMapper.writeValueAsString(EMPTY_BYTE_ARRAY);
+				throw new IllegalArgumentException("Cannot serialize null value");
 			}
 		} catch (JsonProcessingException e) {
 			throw new ArcusSystemException(e);
