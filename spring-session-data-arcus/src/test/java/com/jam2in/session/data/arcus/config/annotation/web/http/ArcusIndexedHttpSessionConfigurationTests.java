@@ -1,9 +1,9 @@
 package com.jam2in.session.data.arcus.config.annotation.web.http;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository;
 import com.jam2in.session.data.arcus.config.annotation.SpringSessionArcusClientPool;
 import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.transcoders.SerializingTranscoder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -30,6 +30,7 @@ import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 
 /**
@@ -41,7 +42,10 @@ class ArcusIndexedHttpSessionConfigurationTests {
 	private AnnotationConfigApplicationContext context;
 
 	private static ArcusClientPool mockArcusClientPool() {
-		return mock(ArcusClientPool.class);
+		ArcusClientPool arcusClientPool = mock(ArcusClientPool.class);
+		given(arcusClientPool.getCollectionTranscoder()).willReturn(
+				SerializingTranscoder.forCollection().forceJDKSerializationForCollection().build());
+		return arcusClientPool;
 	}
 
 	@BeforeEach
@@ -234,12 +238,7 @@ class ArcusIndexedHttpSessionConfigurationTests {
 
 		@Bean
 		ArcusClientPool defaultArcusClientPool() {
-			return mock(ArcusClientPool.class);
-		}
-
-		@Bean
-		ObjectMapper objectMapper() {
-			return mock(ObjectMapper.class);
+			return mockArcusClientPool();
 		}
 
 	}

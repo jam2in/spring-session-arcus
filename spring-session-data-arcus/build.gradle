@@ -8,13 +8,16 @@ group = 'com.jam2in'
 
 repositories {
     mavenCentral()
+    flatDir {
+        dirs '../lib'
+    }
 }
 
 dependencies {
     implementation "org.springframework.boot:spring-boot:3.2.0" // To provide dependencies for autoconfigure library.
     implementation "org.springframework.boot:spring-boot-autoconfigure:3.2.0"
     implementation "org.springframework.session:spring-session-core:3.2.0"
-    implementation "com.jam2in.arcus:arcus-java-client:1.15.0"
+    implementation files('../lib/arcus-java-client-1.16.0.jar')
 
     annotationProcessor "org.springframework.boot:spring-boot-configuration-processor:3.2.4"
 

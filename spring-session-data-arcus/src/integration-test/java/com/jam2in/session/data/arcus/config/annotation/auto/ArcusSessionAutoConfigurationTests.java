@@ -6,6 +6,7 @@ import com.jam2in.session.data.arcus.config.auto.ArcusSessionAutoConfiguration;
 import net.spy.memcached.ArcusClient;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.ConnectionFactoryBuilder;
+import net.spy.memcached.transcoders.SerializingTranscoder;
 import org.junit.ClassRule;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -180,7 +181,9 @@ class ArcusSessionAutoConfigurationTests {
 
 		@Bean
 		ArcusClientPool arcusClientPool() {
-			return ArcusClient.createArcusClientPool("test", new ConnectionFactoryBuilder(), 4);
+			ConnectionFactoryBuilder cfb = new ConnectionFactoryBuilder();
+			cfb.setCollectionTranscoder(SerializingTranscoder.forCollection().forceJDKSerializationForCollection().build());
+			return ArcusClient.createArcusClientPool("test", cfb, 4);
 		}
 
 	}

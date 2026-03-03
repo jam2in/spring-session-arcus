@@ -1,6 +1,5 @@
 package com.jam2in.session.data.arcus;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.Attributes;
 import net.spy.memcached.collection.ByteArrayBKey;
@@ -66,8 +65,8 @@ public class ArcusIndexedSessionRepository
 	 * @param arcusClientPool the {@link net.spy.memcached.ArcusClientPool} to use for managing the
 	 *                        sessions. Cannot be null.
 	 */
-	public ArcusIndexedSessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper) {
-		super(arcusClientPool, objectMapper);
+	public ArcusIndexedSessionRepository(ArcusClientPool arcusClientPool) {
+		super(arcusClientPool);
 		Arrays.fill(endByteBkey, (byte) 0xFF);
 		Arrays.fill(maxEFlag, (byte) 0xFF);
 		try {

@@ -1,6 +1,5 @@
 package com.jam2in.session.data.arcus;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import net.spy.memcached.ArcusClientPool;
 import org.springframework.session.MapSession;
 import org.springframework.util.CollectionUtils;
@@ -19,10 +18,9 @@ public class ArcusSessionRepository extends ArcusAbstractSessionRepository<Arcus
 	 * Create a new {@link ArcusSessionRepository} instance.
 	 *
 	 * @param arcusClientPool the {@link net.spy.memcached.ArcusClientPool} to use
-	 * @param objectMapper    the {@link com.fasterxml.jackson.databind.ObjectMapper} to Serialize and Deserialize
 	 */
-	public ArcusSessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper) {
-		super(arcusClientPool, objectMapper);
+	public ArcusSessionRepository(ArcusClientPool arcusClientPool) {
+		super(arcusClientPool);
 	}
 
 	@Override
@@ -38,7 +36,7 @@ public class ArcusSessionRepository extends ArcusAbstractSessionRepository<Arcus
 			return null;
 		}
 
-		MapSession session = arcusSessionMapper.apply(sessionId, arcusSessionSerializer.deserializeMap(entries));
+		MapSession session = arcusSessionMapper.apply(sessionId, entries);
 		if (session == null || session.isExpired()) {
 			deleteById(sessionId);
 			return null;

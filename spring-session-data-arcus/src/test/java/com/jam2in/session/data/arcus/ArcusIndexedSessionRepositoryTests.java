@@ -1,7 +1,5 @@
 package com.jam2in.session.data.arcus;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository.ArcusSession;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.ByteArrayBKey;
@@ -10,6 +8,7 @@ import net.spy.memcached.collection.Element;
 import net.spy.memcached.internal.CollectionFuture;
 import net.spy.memcached.internal.OperationFuture;
 import net.spy.memcached.ops.CollectionOperationStatus;
+import net.spy.memcached.transcoders.SerializingTranscoder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,8 +57,6 @@ class ArcusIndexedSessionRepositoryTests {
 	@Mock
 	private ArcusClientPool arcusClientPool;
 
-	private ObjectMapper objectMapper;
-
 	@Captor
 	private ArgumentCaptor<Map<String, Object>> delta;
 
@@ -73,13 +70,12 @@ class ArcusIndexedSessionRepositoryTests {
 
 	private ArcusIndexedSessionRepository arcusRepository;
 
-	private ArcusSessionSerializer arcusSessionSerializer;
-
 	@BeforeEach
 	void setup() {
-		this.objectMapper = new ObjectMapper();
-		this.arcusRepository = new ArcusIndexedSessionRepository(this.arcusClientPool, objectMapper);
-		this.arcusSessionSerializer = new ArcusSessionSerializer(objectMapper);
+		given(this.arcusClientPool.getCollectionTranscoder()).willReturn(
+				SerializingTranscoder.forCollection().forceJDKSerializationForCollection().build());
+
+		this.arcusRepository = new ArcusIndexedSessionRepository(this.arcusClientPool);
 
 		this.cached = new MapSession();
 		this.cached.setId("session-id");
@@ -114,10 +110,10 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", arcusSessionSerializer.toJson("value1"))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", "value1")), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> insertFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
@@ -178,12 +174,11 @@ class ArcusIndexedSessionRepositoryTests {
 		Map<String, Object> delta = this.delta.getValue();
 		assertThat(delta).hasSize(3);
 		Object creationTime = delta.get(ArcusSessionMapper.CREATION_TIME_KEY);
-		assertThat(arcusSessionSerializer.fromJson((String) creationTime))
-				.isEqualTo(session.getCreationTime().toEpochMilli());
-		assertThat(arcusSessionSerializer.fromJson((String) delta.get(ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY)))
-				.isEqualTo((int) Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS).getSeconds());
-		assertThat(arcusSessionSerializer.fromJson((String) delta.get(ArcusSessionMapper.LAST_ACCESSED_TIME_KEY)))
-				.isEqualTo(session.getCreationTime().toEpochMilli());
+		assertEquals(creationTime, session.getCreationTime().toEpochMilli());
+		assertEquals((int) Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS).getSeconds(),
+				delta.get(ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY));
+		assertEquals(session.getCreationTime().toEpochMilli(),
+				delta.get(ArcusSessionMapper.LAST_ACCESSED_TIME_KEY));
 	}
 
 	@Test
@@ -207,10 +202,10 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", arcusSessionSerializer.toJson("value1"))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", "value1")), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		ArcusSession session = this.arcusRepository.new ArcusSession(this.cached, false);
@@ -219,8 +214,8 @@ class ArcusIndexedSessionRepositoryTests {
 		this.arcusRepository.save(session);
 
 		verify(this.arcusClientPool, times(1)).asyncMopPipedUpdateBulk(anyString(), this.delta.capture());
-		assertThat(this.delta.getValue()).isEqualTo(map(ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-				arcusSessionSerializer.toJson(session.getLastAccessedTime().toEpochMilli())));
+		assertEquals(map(ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, session.getLastAccessedTime().toEpochMilli()),
+				this.delta.getValue());
 	}
 
 	@Test
@@ -229,10 +224,10 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", arcusSessionSerializer.toJson("value1"))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", "value1")), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 		CollectionFuture<Map<Integer, CollectionOperationStatus>> insertFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
@@ -248,23 +243,27 @@ class ArcusIndexedSessionRepositoryTests {
 		this.arcusRepository.save(session);
 
 		verify(this.arcusClientPool, times(1)).asyncMopPipedInsertBulk(anyString(), this.delta.capture(), this.collectionAttributes.capture());
-		assertThat(this.delta.getValue()).isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
-				arcusSessionSerializer.toJson(session.getAttribute(attrName))));
+		assertEquals(map(ArcusIndexedSessionRepository.getAttributeKey(attrName), session.getAttribute(attrName)),
+				this.delta.getValue());
 	}
 
 	@Test
 	void saveRemoveAttribute() {
 		String attrName = "attrName";
+		CollectionFuture<Boolean> deleteFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0);
+		given(this.arcusClientPool.asyncMopDelete(anyString(), anyString(), eq(false)))
+				.willReturn(deleteFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.ATTRIBUTE_PREFIX + attrName, arcusSessionSerializer.toJson("value1"))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + attrName, "value1")), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 		given(this.arcusClientPool.asyncMopDelete(anyString(), anyString(), eq(false))).willReturn(
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
@@ -291,10 +290,10 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", arcusSessionSerializer.toJson("value1"))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", "value1")), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		ArcusSession session = this.arcusRepository.new ArcusSession(new MapSession(), false);
@@ -321,10 +320,10 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", arcusSessionSerializer.toJson("value1"))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + "attribute1", "value1")), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		ArcusSession session = this.arcusRepository.new ArcusSession(new MapSession(), false);
@@ -370,13 +369,15 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
 						map(ArcusIndexedSessionRepository.getAttributeKey(attribute1),
-								arcusSessionSerializer.toJson(expected.getAttribute(attribute1)),
+								expected.getAttribute(attribute1),
+								ArcusIndexedSessionRepository.getAttributeKey(attribute2),
+								expected.getAttribute(attribute2),
 								ArcusSessionMapper.CREATION_TIME_KEY,
-								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
+								expected.getCreationTime().toEpochMilli(),
 								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
-								arcusSessionSerializer.toJson((int) expected.getMaxInactiveInterval().getSeconds()),
+								(int) expected.getMaxInactiveInterval().getSeconds(),
 								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-								arcusSessionSerializer.toJson(expected.getLastAccessedTime().toEpochMilli()))), 0);
+								expected.getLastAccessedTime().toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
 
 		ArcusSession session = this.arcusRepository.findById(expected.getId());
@@ -395,10 +396,10 @@ class ArcusIndexedSessionRepositoryTests {
 	void getSessionExpired() {
 		String expiredId = "expired-id";
 		Map<String, Object> map = map(ArcusSessionMapper.CREATION_TIME_KEY,
-				arcusSessionSerializer.toJson(Instant.EPOCH.toEpochMilli()),
+				Instant.EPOCH.toEpochMilli(),
 				ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
-				arcusSessionSerializer.toJson(1), ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-				arcusSessionSerializer.toJson(Instant.now().minus(5, ChronoUnit.MINUTES).toEpochMilli()));
+				1, ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
+				Instant.now().minus(5, ChronoUnit.MINUTES).toEpochMilli());
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map), 0));
 
@@ -435,11 +436,11 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
 						map(ArcusSessionMapper.CREATION_TIME_KEY,
-								arcusSessionSerializer.toJson(createdTime.toEpochMilli()),
+								createdTime.toEpochMilli(),
 								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
-								arcusSessionSerializer.toJson((int) maxInactive.getSeconds()),
+								(int) maxInactive.getSeconds(),
 								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-								arcusSessionSerializer.toJson(lastAccessed.toEpochMilli()))), 0);
+								lastAccessed.toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
 		byte[] bkey = this.arcusRepository.getBkey(sessionId);
 		Map<ByteArrayBKey, Element<Object>> map = Map.of(new ByteArrayBKey(bkey),
@@ -472,11 +473,11 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
 						map(ArcusSessionMapper.CREATION_TIME_KEY,
-								arcusSessionSerializer.toJson(createdTime.toEpochMilli()),
+								createdTime.toEpochMilli(),
 								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
-								arcusSessionSerializer.toJson((int) maxInactive.getSeconds()),
+								(int) maxInactive.getSeconds(),
 								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-								arcusSessionSerializer.toJson(lastAccessed.toEpochMilli()))), 0);
+								lastAccessed.toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
 		Map<ByteArrayBKey, Element<Object>> map = new HashMap<>();
 		sessionIds.forEach(
@@ -507,13 +508,13 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
 						map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
-								arcusSessionSerializer.toJson(expected.getAttribute(attrName)),
+								expected.getAttribute(attrName),
 								ArcusSessionMapper.CREATION_TIME_KEY,
-								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
+								expected.getCreationTime().toEpochMilli(),
 								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
-								arcusSessionSerializer.toJson((int) expected.getMaxInactiveInterval().getSeconds()),
+								(int) expected.getMaxInactiveInterval().getSeconds(),
 								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-								arcusSessionSerializer.toJson(expected.getLastAccessedTime().toEpochMilli()))), 0);
+								expected.getLastAccessedTime().toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
 		given(this.arcusClientPool.delete(anyString()))
 				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
@@ -534,15 +535,15 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
 						map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
-								arcusSessionSerializer.toJson(expected.getAttribute(attrName)),
+								expected.getAttribute(attrName),
 								ArcusSessionMapper.CREATION_TIME_KEY,
-								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
+								expected.getCreationTime().toEpochMilli(),
 								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
-								arcusSessionSerializer.toJson((int) expected.getMaxInactiveInterval().getSeconds()),
+								(int) expected.getMaxInactiveInterval().getSeconds(),
 								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-								arcusSessionSerializer.toJson(expected.getLastAccessedTime().toEpochMilli()),
+								expected.getLastAccessedTime().toEpochMilli(),
 								"sessionAttr:" + FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME,
-								arcusSessionSerializer.toJson("john"))), 0);
+								"john")), 0);
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
 		given(this.arcusClientPool.delete(anyString()))
 				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
@@ -622,12 +623,12 @@ class ArcusIndexedSessionRepositoryTests {
 				.asyncMopPipedInsertBulk(anyString(), this.delta.capture(), this.collectionAttributes.capture());
 		Map<String, Object> delta = this.delta.getValue();
 		assertThat(delta).hasSize(3);
-		assertThat(arcusSessionSerializer.fromJson((String) delta.get(ArcusSessionMapper.CREATION_TIME_KEY)))
-				.isEqualTo(session.getCreationTime().toEpochMilli());
-		assertThat(arcusSessionSerializer.fromJson((String) delta.get(ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY)))
-				.isEqualTo((int) Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS).getSeconds());
-		assertThat(arcusSessionSerializer.fromJson((String) delta.get(ArcusSessionMapper.LAST_ACCESSED_TIME_KEY)))
-				.isEqualTo(session.getCreationTime().toEpochMilli());
+		assertEquals(session.getCreationTime().toEpochMilli(),
+				delta.get(ArcusSessionMapper.CREATION_TIME_KEY));
+		assertEquals((int) Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS).getSeconds(),
+				delta.get(ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY));
+		assertEquals(session.getCreationTime().toEpochMilli(),
+				delta.get(ArcusSessionMapper.LAST_ACCESSED_TIME_KEY));
 	}
 
 	@Test
@@ -648,8 +649,7 @@ class ArcusIndexedSessionRepositoryTests {
 				this.collectionAttributes.capture());
 		Map<String, Object> delta = this.delta.getValue();
 		assertThat(delta).hasSize(3);
-		assertThat(arcusSessionSerializer.fromJson((String) delta.get(ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY)))
-				.isEqualTo(60);
+		assertEquals(60, delta.get(ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY));
 	}
 
 	@Test
@@ -672,8 +672,7 @@ class ArcusIndexedSessionRepositoryTests {
 		verify(this.arcusClientPool, never()).asyncMopPipedUpdateBulk(anyString(), this.delta.capture());
 		Map<String, Object> delta = this.delta.getValue();
 		assertThat(delta).hasSize(1)
-				.isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName),
-						arcusSessionSerializer.toJson(session.getAttribute(attrName))));
+				.isEqualTo(map(ArcusIndexedSessionRepository.getAttributeKey(attrName), session.getAttribute(attrName)));
 	}
 
 	@Test
@@ -683,16 +682,20 @@ class ArcusIndexedSessionRepositoryTests {
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0);
 		given(this.arcusClientPool.asyncMopPipedUpdateBulk(any(), anyMap()))
 				.willReturn(updateFuture);
+		CollectionFuture<Boolean> deleteFuture =
+				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0);
+		given(this.arcusClientPool.asyncMopDelete(anyString(), anyString(), eq(false)))
+				.willReturn(deleteFuture);
 		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
 				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 		Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.ATTRIBUTE_PREFIX + attrName, arcusSessionSerializer.toJson("value1"))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + attrName, "value1")), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 		given(this.arcusClientPool.asyncMopDelete(anyString(), anyString(), eq(false))).willReturn(
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
@@ -718,9 +721,9 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		this.arcusRepository.setFlushMode(FlushMode.IMMEDIATE);
@@ -742,9 +745,9 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		this.arcusRepository.setFlushMode(FlushMode.IMMEDIATE);
@@ -757,7 +760,7 @@ class ArcusIndexedSessionRepositoryTests {
 		assertThat(delta)
 				.hasSize(1)
 				.isEqualTo(map(ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-						arcusSessionSerializer.toJson(session.getLastAccessedTime().toEpochMilli())));
+						session.getLastAccessedTime().toEpochMilli()));
 	}
 
 	@Test
@@ -778,9 +781,9 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		String prefix = "kr_billing";
@@ -832,9 +835,9 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		this.arcusRepository.setSaveMode(SaveMode.ON_SET_ATTRIBUTE);
@@ -865,9 +868,9 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		this.arcusRepository.setSaveMode(SaveMode.ON_GET_ATTRIBUTE);
@@ -881,7 +884,7 @@ class ArcusIndexedSessionRepositoryTests {
 
 		this.arcusRepository.save(session);
 
-		verify(this.arcusClientPool, times(1)).asyncMopPipedInsertBulk(anyString(), this.delta.capture(), any());
+		verify(this.arcusClientPool, times(1)).asyncMopPipedInsertBulk(anyString(), this.delta.capture(), this.collectionAttributes.capture());
 		Map<String, Object> delta = this.delta.getValue();
 		assertThat(delta).hasSize(2);
 	}
@@ -898,9 +901,9 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
 						ArcusSessionMapper.CREATION_TIME_KEY, Instant.EPOCH.toEpochMilli(),
-						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()),
-						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, arcusSessionSerializer.toJson(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS),
-						ArcusSessionMapper.CREATION_TIME_KEY, arcusSessionSerializer.toJson(now.toEpochMilli()))), 0);
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(any(), eq(false), eq(false))).willReturn(getFuture);
 
 		this.arcusRepository.setSaveMode(SaveMode.ALWAYS);
@@ -914,7 +917,7 @@ class ArcusIndexedSessionRepositoryTests {
 
 		this.arcusRepository.save(session);
 
-		verify(this.arcusClientPool, times(1)).asyncMopPipedInsertBulk(anyString(), this.delta.capture(), any());
+		verify(this.arcusClientPool, times(1)).asyncMopPipedInsertBulk(anyString(), this.delta.capture(), this.collectionAttributes.capture());
 		Map<String, Object> delta = this.delta.getValue();
 		assertThat(delta).hasSize(3);
 	}
@@ -945,13 +948,15 @@ class ArcusIndexedSessionRepositoryTests {
 		CollectionFuture<Map<String, Object>> getFuture =
 				new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(
 						map(ArcusIndexedSessionRepository.getAttributeKey(attribute1),
-								arcusSessionSerializer.toJson(expected.getAttribute(attribute1)),
+								expected.getAttribute(attribute1),
+								ArcusIndexedSessionRepository.getAttributeKey(attribute2),
+								expected.getAttribute(attribute2),
 								ArcusSessionMapper.CREATION_TIME_KEY,
-								arcusSessionSerializer.toJson(expected.getCreationTime().toEpochMilli()),
+								expected.getCreationTime().toEpochMilli(),
 								ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
-								arcusSessionSerializer.toJson((int) expected.getMaxInactiveInterval().getSeconds()),
+								(int) expected.getMaxInactiveInterval().getSeconds(),
 								ArcusSessionMapper.LAST_ACCESSED_TIME_KEY,
-								arcusSessionSerializer.toJson(expected.getLastAccessedTime().toEpochMilli()))), 0);
+								expected.getLastAccessedTime().toEpochMilli())), 0);
 		given(this.arcusClientPool.asyncMopGet(anyString(), eq(false), eq(false))).willReturn(getFuture);
 
 		ArcusSession session = this.arcusRepository.findById(expected.getId());

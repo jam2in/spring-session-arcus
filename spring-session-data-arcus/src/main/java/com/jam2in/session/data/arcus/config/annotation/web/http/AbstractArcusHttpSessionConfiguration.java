@@ -1,7 +1,6 @@
 package com.jam2in.session.data.arcus.config.annotation.web.http;
 
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusSessionRepository;
 import com.jam2in.session.data.arcus.config.annotation.SpringSessionArcusClientPool;
 import net.spy.memcached.ArcusClientPool;
@@ -39,8 +38,6 @@ public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRep
 	private SaveMode saveMode = SaveMode.ON_SET_ATTRIBUTE;
 
 	private ArcusClientPool arcusClientPool;
-
-	private ObjectMapper objectMapper;
 
 	private List<SessionRepositoryCustomizer<T>> sessionRepositoryCustomizers;
 
@@ -89,15 +86,6 @@ public abstract class AbstractArcusHttpSessionConfiguration<T extends SessionRep
 
 	public ArcusClientPool getArcusClientPool() {
 		return this.arcusClientPool;
-	}
-
-	@Autowired
-	public void setObjectMapper(ObjectProvider<ObjectMapper> objectMapper) {
-		this.objectMapper = objectMapper.getIfAvailable(ObjectMapper::new);
-	}
-
-	public ObjectMapper getObjectMapper() {
-		return this.objectMapper;
 	}
 
 	@Autowired(required = false)
