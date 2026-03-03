@@ -4,6 +4,7 @@ import net.spy.memcached.ArcusClient;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.ConnectionFactoryBuilder;
 
+import net.spy.memcached.transcoders.SerializingTranscoder;
 import org.springframework.context.annotation.Bean;
 
 import org.testcontainers.containers.ComposeContainer;
@@ -39,7 +40,9 @@ public abstract class AbstractArcusITests {
 
 		@Bean
 		ArcusClientPool arcusClientPool(ComposeContainer composeContainer) {
-			return ArcusClient.createArcusClientPool("test", new ConnectionFactoryBuilder(), 4);
+			ConnectionFactoryBuilder cfb = new ConnectionFactoryBuilder();
+			cfb.setCollectionTranscoder(SerializingTranscoder.forCollection().forceJDKSerializationForCollection().build());
+			return ArcusClient.createArcusClientPool("localhost:2181", "test", cfb, 4);
 		}
 
 	}

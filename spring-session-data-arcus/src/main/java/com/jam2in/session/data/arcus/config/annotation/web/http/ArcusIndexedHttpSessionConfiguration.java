@@ -32,7 +32,7 @@ public class ArcusIndexedHttpSessionConfiguration extends AbstractArcusHttpSessi
 	@Override
 	public ArcusIndexedSessionRepository sessionRepository() {
 		ArcusIndexedSessionRepository sessionRepository =
-				new ArcusIndexedSessionRepository(getArcusClientPool(), getObjectMapper());
+				new ArcusIndexedSessionRepository(getArcusClientPool());
 		if (this.indexResolver != null) {
 			sessionRepository.setIndexResolver(this.indexResolver);
 		}

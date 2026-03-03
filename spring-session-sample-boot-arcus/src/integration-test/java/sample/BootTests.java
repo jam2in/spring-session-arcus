@@ -19,6 +19,7 @@ package sample;
 import net.spy.memcached.ArcusClient;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.ConnectionFactoryBuilder;
+import net.spy.memcached.transcoders.SerializingTranscoder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -97,7 +98,9 @@ class BootTests {
 					.withExposedService("zoo1", 2181, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)))
 					.withExposedService("cache1", 11211, Wait.forListeningPort().withStartupTimeout(Duration.ofSeconds(30)));
 			arcusContainer.start();
-			return ArcusClient.createArcusClientPool("test", new ConnectionFactoryBuilder(), 4);
+			ConnectionFactoryBuilder cfb = new ConnectionFactoryBuilder();
+			cfb.setCollectionTranscoder(SerializingTranscoder.forCollection().forceJDKSerializationForCollection().build());
+			return ArcusClient.createArcusClientPool("localhost:2181", "test", cfb, 4);
 		}
 
 	}

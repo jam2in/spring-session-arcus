@@ -1,12 +1,12 @@
 package com.jam2in.session.data.arcus;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import net.spy.memcached.ArcusClientPool;
 import net.spy.memcached.collection.CollectionAttributes;
 import net.spy.memcached.collection.CollectionOverflowAction;
 import net.spy.memcached.internal.CollectionFuture;
 import net.spy.memcached.internal.OperationFuture;
 import net.spy.memcached.ops.CollectionOperationStatus;
+import net.spy.memcached.transcoders.Transcoder;
 import org.springframework.session.FlushMode;
 import org.springframework.session.MapSession;
 import org.springframework.session.SaveMode;
@@ -51,8 +51,6 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 
 	protected final ArcusClientPool arcusClientPool;
 
-	protected final ArcusSessionSerializer arcusSessionSerializer;
-
 	protected Duration defaultMaxInactiveInterval = Duration.ofSeconds(MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS);
 
 	protected String prefix = DEFAULT_PREFIX;
@@ -69,15 +67,14 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 	 * Create a new {@link ArcusAbstractSessionRepository} instance.
 	 *
 	 * @param arcusClientPool the {@link ArcusClientPool} to use
-	 * @param objectMapper    the {@link ObjectMapper} to Serialize and Deserialize
 	 */
-	protected ArcusAbstractSessionRepository(ArcusClientPool arcusClientPool, ObjectMapper objectMapper) {
+	protected ArcusAbstractSessionRepository(ArcusClientPool arcusClientPool) {
 		Assert.notNull(arcusClientPool, "arcusClientPool cannot be null");
 		this.arcusClientPool = arcusClientPool;
-		if (objectMapper == null) {
-			objectMapper = new ObjectMapper();
-		}
-		this.arcusSessionSerializer = new ArcusSessionSerializer(objectMapper);
+		Transcoder<Object> collectionTranscoder = arcusClientPool.getCollectionTranscoder();
+		Assert.notNull(collectionTranscoder, "collection transcoder cannot be null");
+		Assert.isTrue(collectionTranscoder.isForceSerializeForCollection(),
+				"forceSerializeForCollection should be enabled");
 	}
 
 	/**
@@ -214,7 +211,6 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 			return null;
 		}
 
-		entries = arcusSessionSerializer.deserializeMap(entries);
 		MapSession loaded = this.arcusSessionMapper.apply(id, entries);
 		if (loaded == null || (!allowExpired && loaded.isExpired())) {
 			return null;
@@ -254,8 +250,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 	protected static <T> T getFromFuture(Future<T> future) {
 		try {
 			return future.get(1600, TimeUnit.MILLISECONDS);
-		}
-		catch (ExecutionException | InterruptedException | TimeoutException e) {
+		} catch (ExecutionException | InterruptedException | TimeoutException e) {
 			future.cancel(true);
 			if (e instanceof InterruptedException) {
 				Thread.currentThread().interrupt();
@@ -459,8 +454,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 
 				if (!toCreate.isEmpty()) {
 					CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
-							arcusClientPool.asyncMopPipedInsertBulk(key,
-									arcusSessionSerializer.serializeMap(toCreate), collectionAttributes);
+							arcusClientPool.asyncMopPipedInsertBulk(key, toCreate, collectionAttributes);
 
 					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 					if (!CollectionUtils.isEmpty(map)) {
@@ -486,7 +480,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 
 				if (!toInsert.isEmpty()) {
 					CollectionFuture<Map<Integer, CollectionOperationStatus>> future = ArcusAbstractSessionRepository.this
-							.arcusClientPool.asyncMopPipedInsertBulk(key, arcusSessionSerializer.serializeMap(toInsert), collectionAttributes);
+							.arcusClientPool.asyncMopPipedInsertBulk(key, toInsert, collectionAttributes);
 					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 					if (!CollectionUtils.isEmpty(map)) {
 						throw new ArcusSystemException("Failed to insert session data: " + map);
@@ -495,7 +489,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 
 				if (!toUpdate.isEmpty()) {
 					CollectionFuture<Map<Integer, CollectionOperationStatus>> future = ArcusAbstractSessionRepository.this
-							.arcusClientPool.asyncMopPipedUpdateBulk(key, arcusSessionSerializer.serializeMap(toUpdate));
+							.arcusClientPool.asyncMopPipedUpdateBulk(key, toUpdate);
 					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 					if (!CollectionUtils.isEmpty(map)) {
 						throw new ArcusSystemException("Failed to update session data: " + map);

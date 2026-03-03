@@ -30,7 +30,7 @@ public class ArcusHttpSessionConfiguration extends AbstractArcusHttpSessionConfi
 	@Bean
 	@Override
 	public ArcusSessionRepository sessionRepository() {
-		ArcusSessionRepository sessionRepository = new ArcusSessionRepository(getArcusClientPool(), getObjectMapper());
+		ArcusSessionRepository sessionRepository = new ArcusSessionRepository(getArcusClientPool());
 
 		sessionRepository.setDefaultMaxInactiveInterval(getMaxInactiveInterval());
 		if (StringUtils.hasText(getArcusPrefix())) {

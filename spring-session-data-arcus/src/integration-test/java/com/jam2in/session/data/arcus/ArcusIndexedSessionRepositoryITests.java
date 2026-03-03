@@ -1,6 +1,5 @@
 package com.jam2in.session.data.arcus;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository.ArcusSession;
 import com.jam2in.session.data.arcus.config.annotation.web.http.EnableArcusIndexedHttpSession;
 import net.spy.memcached.ArcusClientPool;
@@ -777,11 +776,5 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	@Configuration
 	@EnableArcusIndexedHttpSession(prefix = "ArcusIndexedSessionRepositoryITests")
 	static class Config extends BaseConfig {
-		@Bean
-		ObjectMapper objectMapper() {
-			ObjectMapper objectMapper = new ObjectMapper();
-			objectMapper.registerModules(SecurityJackson2Modules.getModules(this.getClass().getClassLoader()));
-			return objectMapper;
-		}
 	}
 }
