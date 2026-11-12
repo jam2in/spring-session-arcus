@@ -19,8 +19,6 @@ import org.springframework.util.CollectionUtils;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.LocalDateTime;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -385,7 +383,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 				String originalSessionIdKey = getSessionKey(this.originalSessionId);
 				String sessionIdKey = getSessionKey(getId());
 
-				Map<String, Object> originalSession = getOriginalSession(originalSessionIdKey);
+				Map<String, Object> originalSession = getSession(originalSessionIdKey);
 				if (CollectionUtils.isEmpty(originalSession)) {
 					cleanMissingSessionIndex(originalSessionId);
 					throw new ArcusSystemException("no session data from session id: " + this.originalSessionId);
@@ -410,12 +408,6 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 
 		protected final boolean hasChangedSessionId() {
 			return !getId().equals(this.originalSessionId);
-		}
-
-		protected final Map<String, Object> getOriginalSession(String originalSessionIdKey) {
-			CollectionFuture<Map<String, Object>> future = ArcusAbstractSessionRepository.this
-					.arcusClientPool.asyncMopGet(originalSessionIdKey, false, false);
-			return getFromFuture(future);
 		}
 
 		protected final void saveChangedSession(String sessionIdKey, Map<String, Object> originalSession,
@@ -446,7 +438,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 			// if there's no session yet, create new session
 			if (CollectionUtils.isEmpty(session)) {
 				Map<String, Object> toCreate = new HashMap<>();
-				delta.forEach((k, v) -> {
+				this.delta.forEach((k, v) -> {
 					if (v != null) {
 						toCreate.put(k, v);
 					}
@@ -454,7 +446,8 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 
 				if (!toCreate.isEmpty()) {
 					CollectionFuture<Map<Integer, CollectionOperationStatus>> future =
-							arcusClientPool.asyncMopPipedInsertBulk(key, toCreate, collectionAttributes);
+							ArcusAbstractSessionRepository.this.arcusClientPool
+								.asyncMopPipedInsertBulk(key, toCreate, collectionAttributes);
 
 					Map<Integer, CollectionOperationStatus> map = getFromFuture(future);
 					if (!CollectionUtils.isEmpty(map)) {
@@ -466,15 +459,15 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 				Map<String, Object> toInsert = new HashMap<>();
 				Map<String, Object> toUpdate = new HashMap<>();
 				List<String> toDelete = new ArrayList<>();
-				delta.forEach((key1, value) -> {
-					if (session.containsKey(key1)) {
+				this.delta.forEach((mkey, value) -> {
+					if (session.containsKey(mkey)) {
 						if (value == null) {
-							toDelete.add(key1);
+							toDelete.add(mkey);
 						} else {
-							toUpdate.put(key1, value);
+							toUpdate.put(mkey, value);
 						}
 					} else if (value != null) {
-						toInsert.put(key1, value);
+						toInsert.put(mkey, value);
 					}
 				});
 
@@ -525,9 +518,8 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 			if (getMaxInactiveInterval().isNegative()) {
 				collectionAttributes.setExpireTime(0);
 			} else {
-				LocalDateTime sessionExpireTime = LocalDateTime.now(ZoneOffset.UTC)
-						.plusSeconds(this.getMaxInactiveInterval().getSeconds());
-				collectionAttributes.setExpireTime((int) sessionExpireTime.toEpochSecond(ZoneOffset.UTC));
+				long sessionExpireTime = Instant.now().plus(getMaxInactiveInterval()).getEpochSecond();
+				collectionAttributes.setExpireTime((int) sessionExpireTime);
 			}
 			return collectionAttributes;
 		}

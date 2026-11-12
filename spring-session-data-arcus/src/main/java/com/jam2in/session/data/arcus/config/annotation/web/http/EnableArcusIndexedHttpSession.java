@@ -38,9 +38,9 @@ public @interface EnableArcusIndexedHttpSession {
 	int maxInactiveIntervalInSeconds() default MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS;
 
 	/**
-	 * Defines a unique namespace for keys. The value is used to isolate sessions by
-	 * changing the prefix from default {@code spring:session:} to
-	 * {@code <arcusPrefix>:}.
+	 * Defines a unique prefix for keys. The value is used to isolate sessions by
+	 * changing the key prefix from default {@code spring_session} to the given value.
+	 * It cannot contain {@code ':'}.
 	 * <p>
 	 * For example, if you had an application named "Application A" that needed to keep
 	 * the sessions isolated from "Application B" you could set two different values for
