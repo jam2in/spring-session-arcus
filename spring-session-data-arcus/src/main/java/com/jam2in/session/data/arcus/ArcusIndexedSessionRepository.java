@@ -51,11 +51,11 @@ public class ArcusIndexedSessionRepository
 
 	private IndexResolver<Session> indexResolver = new DelegatingIndexResolver<>(new PrincipalNameIndexResolver<>());
 
-	final byte[] startByteBkey = {0};
+	private final byte[] startByteBkey = {0};
 
-	final byte[] endByteBkey = new byte[31];
+	private final byte[] endByteBkey = new byte[31];
 
-	final byte[] maxEFlag = new byte[31];
+	private final byte[] maxEFlag = new byte[31];
 
 	private final MessageDigest messageDigest;
 
@@ -159,14 +159,9 @@ public class ArcusIndexedSessionRepository
 		for (Map.Entry<String, CollectionFuture<Map<String, Object>>> entry : futures.entrySet()) {
 			String sessionId = entry.getKey();
 			try {
-				Map<String, Object> session = getFromFuture(entry.getValue());
-				if (session != null) {
-					ArcusSession arcusSession = mapToArcusSession(sessionId, false, session);
-					if (arcusSession != null) {
-						map.put(sessionId, arcusSession);
-					} else {
-						invalidSessionIds.add(sessionId);
-					}
+				ArcusSession arcusSession = mapToArcusSession(sessionId, false, getFromFuture(entry.getValue()));
+				if (arcusSession != null) {
+					map.put(sessionId, arcusSession);
 				} else {
 					invalidSessionIds.add(sessionId);
 				}
@@ -199,7 +194,7 @@ public class ArcusIndexedSessionRepository
 		}
 
 		if (!throwableMap.isEmpty()) {
-			throw new CompositeException("failed to get all sessions by index", throwableMap);
+			throw new CompositeException("failed to remove invalid session ids from index", throwableMap);
 		}
 	}
 

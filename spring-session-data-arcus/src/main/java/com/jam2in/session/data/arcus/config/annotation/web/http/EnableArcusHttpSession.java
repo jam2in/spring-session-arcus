@@ -37,9 +37,9 @@ public @interface EnableArcusHttpSession {
 	int maxInactiveIntervalInSeconds() default MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS;
 
 	/**
-	 * Defines a unique namespace for keys. The value is used to isolate sessions by
-	 * changing the prefix from default {@code spring:session:} to
-	 * {@code <ArcusNamespace>:}.
+	 * Defines a unique prefix for keys. The value is used to isolate sessions by
+	 * changing the key prefix from default {@code spring_session} to the given value.
+	 * It cannot contain {@code ':'}.
 	 * <p>
 	 * For example, if you had an application named "Application A" that needed to keep
 	 * the sessions isolated from "Application B" you could set two different values for
@@ -58,7 +58,6 @@ public @interface EnableArcusHttpSession {
 	 * Session are immediately written to the Arcus instance.
 	 *
 	 * @return the {@link FlushMode} to use
-	 * @since 2.2.0
 	 */
 	FlushMode flushMode() default FlushMode.ON_SAVE;
 
@@ -67,7 +66,6 @@ public @interface EnableArcusHttpSession {
 	 * only saves changes made to session.
 	 *
 	 * @return the save mode
-	 * @since 2.2.0
 	 */
 	SaveMode saveMode() default SaveMode.ON_SET_ATTRIBUTE;
 
