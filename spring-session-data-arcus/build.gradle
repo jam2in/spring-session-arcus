@@ -37,6 +37,16 @@ test {
     useJUnitPlatform()
 }
 
+// This module is a library, not an executable application.
+bootJar {
+    enabled = false
+}
+
+jar {
+    enabled = true
+    archiveClassifier = ''
+}
+
 configurations {
     integrationTestCompile {
         extendsFrom testImplementation
