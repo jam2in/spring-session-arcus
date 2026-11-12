@@ -432,6 +432,24 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
+	void findByIdRefreshesSecurityPrincipalNameIndex() throws ExecutionException, InterruptedException {
+		ArcusSession toSave = this.repository.createSession();
+		toSave.setAttribute(SPRING_SECURITY_CONTEXT, this.context);
+
+		this.repository.save(toSave);
+
+		// Delete the index b+tree so that only findById() can add the session id again.
+		this.arcusClientPool.delete(this.repository.getPrincipalKey(getSecurityName())).get();
+
+		assertThat(this.repository.findById(toSave.getId())).isNotNull();
+
+		Map<String, ArcusSession> findByPrincipalName = this.repository.findByIndexNameAndIndexValue(INDEX_NAME,
+				getSecurityName());
+
+		assertThat(findByPrincipalName.keySet()).containsOnly(toSave.getId());
+	}
+
+	@Test
 	void findByPrincipalNameNoSecurityPrincipalNameChange() {
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setAttribute(SPRING_SECURITY_CONTEXT, this.context);
