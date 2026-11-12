@@ -98,7 +98,9 @@ public class ArcusIndexedSessionRepository
 			return null;
 		}
 
-		String principalName = session.getAttribute(PRINCIPAL_NAME_INDEX_NAME);
+		// Use the principal name resolved by the IndexResolver so that sessions indexed through
+		// the Spring Security context are refreshed as well.
+		String principalName = session.originalPrincipalName;
 		if (principalName != null) {
 			addSessionIdToIndex(principalName, session.getId(), session.getMaxInactiveInterval());
 			deleteInvalidSessionIDs(principalName);
@@ -205,10 +207,8 @@ public class ArcusIndexedSessionRepository
 			return;
 		}
 
-		Map<String, String> indexes = this.indexResolver.resolveIndexesFor(session);
-		String principalName = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
-		if (principalName != null) {
-			removeSessionIdFromIndex(principalName, sessionId);
+		if (session.originalPrincipalName != null) {
+			removeSessionIdFromIndex(session.originalPrincipalName, sessionId);
 		}
 		super.deleteById(sessionId);
 	}
@@ -222,16 +222,6 @@ public class ArcusIndexedSessionRepository
 	String getPrincipalKey(String principalName) {
 		return this.prefix + "_index_" + FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME + ":"
 				+ principalName;
-	}
-
-	/**
-	 * Gets the key for the specified session attribute.
-	 *
-	 * @param attributeName the attribute name
-	 * @return the attribute key name
-	 */
-	static String getSessionAttrNameKey(String attributeName) {
-		return ArcusSessionMapper.ATTRIBUTE_PREFIX + attributeName;
 	}
 
 	/**
@@ -321,8 +311,12 @@ public class ArcusIndexedSessionRepository
 
 		ArcusSession(MapSession cached, boolean isNew) {
 			super(cached, isNew);
-			Map<String, String> indexes = ArcusIndexedSessionRepository.this.indexResolver.resolveIndexesFor(this);
-			this.originalPrincipalName = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
+			this.originalPrincipalName = resolvePrincipalName();
+		}
+
+		private String resolvePrincipalName() {
+			return ArcusIndexedSessionRepository.this.indexResolver.resolveIndexesFor(this)
+					.get(PRINCIPAL_NAME_INDEX_NAME);
 		}
 
 		@Override
@@ -337,14 +331,13 @@ public class ArcusIndexedSessionRepository
 		@Override
 		protected void saveSessionIdIndex(Map<String, Object> delta) {
 			// Update index when principal changes
-			String principalSessionKey = getSessionAttrNameKey(PRINCIPAL_NAME_INDEX_NAME);
-			String securityPrincipalSessionKey = getSessionAttrNameKey(SPRING_SECURITY_CONTEXT);
-			if (delta.containsKey(principalSessionKey) || delta.containsKey(securityPrincipalSessionKey)) {
-				if (!this.isNew && this.originalPrincipalName != null) {
+			if (delta.containsKey(getAttributeKey(PRINCIPAL_NAME_INDEX_NAME))
+					|| delta.containsKey(getAttributeKey(SPRING_SECURITY_CONTEXT))) {
+				String principalName = resolvePrincipalName();
+				if (!this.isNew && this.originalPrincipalName != null
+						&& !this.originalPrincipalName.equals(principalName)) {
 					removeSessionIdFromIndex(this.originalPrincipalName, getId());
 				}
-				Map<String, String> indexes = ArcusIndexedSessionRepository.this.indexResolver.resolveIndexesFor(this);
-				String principalName = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
 				this.originalPrincipalName = principalName;
 				if (principalName != null) {
 					addSessionIdToIndex(principalName, getId(), getMaxInactiveInterval());
