@@ -1,5 +1,6 @@
 package com.jam2in.session.data.arcus.config.auto;
 
+import com.jam2in.session.data.arcus.ArcusAbstractSessionRepository;
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository;
 import com.jam2in.session.data.arcus.ArcusSessionRepository;
 import com.jam2in.session.data.arcus.config.annotation.web.http.ArcusHttpSessionConfiguration;
@@ -37,15 +38,8 @@ public class ArcusSessionConfiguration {
 		SessionRepositoryCustomizer<ArcusSessionRepository> springBootSessionRepositoryCustomizer(
 				SessionProperties sessionProperties, ArcusSessionProperties arcusSessionProperties,
 				ServerProperties serverProperties) {
-			return sessionRepository -> {
-				PropertyMapper map = PropertyMapper.get().alwaysApplyingWhenNonNull();
-				map.from(sessionProperties
-								.determineTimeout(() -> serverProperties.getServlet().getSession().getTimeout()))
-						.to(sessionRepository::setDefaultMaxInactiveInterval);
-				map.from(arcusSessionProperties::getPrefix).to(sessionRepository::setArcusKeyPrefix);
-				map.from(arcusSessionProperties::getFlushMode).to(sessionRepository::setFlushMode);
-				map.from(arcusSessionProperties::getSaveMode).to(sessionRepository::setSaveMode);
-			};
+			return sessionRepository -> applyProperties(sessionRepository, sessionProperties, arcusSessionProperties,
+					serverProperties);
 		}
 	}
 
@@ -58,19 +52,23 @@ public class ArcusSessionConfiguration {
 		SessionRepositoryCustomizer<ArcusIndexedSessionRepository> springBootSessionRepositoryCustomizer(
 				SessionProperties sessionProperties, ArcusSessionProperties arcusSessionProperties,
 				ServerProperties serverProperties) {
-			return sessionRepository -> {
-				PropertyMapper map = PropertyMapper.get().alwaysApplyingWhenNonNull();
-				map.from(sessionProperties
-								.determineTimeout(() -> serverProperties.getServlet().getSession().getTimeout()))
-						.to(sessionRepository::setDefaultMaxInactiveInterval);
-				map.from(arcusSessionProperties::getPrefix).to(sessionRepository::setArcusKeyPrefix);
-				map.from(arcusSessionProperties::getFlushMode).to(sessionRepository::setFlushMode);
-				map.from(arcusSessionProperties::getSaveMode).to(sessionRepository::setSaveMode);
-			};
+			return sessionRepository -> applyProperties(sessionRepository, sessionProperties, arcusSessionProperties,
+					serverProperties);
 		}
 	}
 
 	private ArcusSessionConfiguration() {
+	}
+
+	private static void applyProperties(ArcusAbstractSessionRepository<?> sessionRepository,
+			SessionProperties sessionProperties, ArcusSessionProperties arcusSessionProperties,
+			ServerProperties serverProperties) {
+		PropertyMapper map = PropertyMapper.get().alwaysApplyingWhenNonNull();
+		map.from(sessionProperties.determineTimeout(() -> serverProperties.getServlet().getSession().getTimeout()))
+				.to(sessionRepository::setDefaultMaxInactiveInterval);
+		map.from(arcusSessionProperties::getPrefix).to(sessionRepository::setArcusKeyPrefix);
+		map.from(arcusSessionProperties::getFlushMode).to(sessionRepository::setFlushMode);
+		map.from(arcusSessionProperties::getSaveMode).to(sessionRepository::setSaveMode);
 	}
 
 }

@@ -1,17 +1,16 @@
 package com.jam2in.session.data.arcus.config.auto;
 
+import com.jam2in.session.data.arcus.ArcusAbstractSessionRepository;
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.session.FlushMode;
 import org.springframework.session.SaveMode;
 
-@Configuration
 @ConfigurationProperties(prefix = "spring.session.arcus")
 public class ArcusSessionProperties {
 	/**
 	 * Namespace for keys used to store sessions.
 	 */
-	private String prefix = "spring_session";
+	private String prefix = ArcusAbstractSessionRepository.DEFAULT_PREFIX;
 
 	/**
 	 * Sessions flush mode. Determines when session changes are written to the session
