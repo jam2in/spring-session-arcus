@@ -7,10 +7,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.function.BiFunction;
-import java.util.function.Function;
 
 /**
- * A {@link Function} that converts a {@link Map} representing Arcus map to a {@link MapSession}.
+ * A {@link BiFunction} that converts a {@link Map} representing Arcus map to a {@link MapSession}.
  */
 public class ArcusSessionMapper implements BiFunction<String, Map<String, Object>, MapSession> {
 
@@ -36,8 +35,16 @@ public class ArcusSessionMapper implements BiFunction<String, Map<String, Object
 	 */
 	static final String ATTRIBUTE_PREFIX = "sessionAttr:";
 
-	private static void handleMissingKey(String key) {
-		throw new IllegalStateException(key + " key must not be null");
+	/**
+	 * Read a numeric value. {@link Number} is used instead of a specific type because
+	 * some transcoders (e.g. JSON) may decode a long value as {@link Integer} or vice versa.
+	 */
+	private static Number getRequiredNumber(Map<String, Object> map, String key) {
+		Object value = map.get(key);
+		if (value == null) {
+			throw new IllegalStateException(key + " key must not be null");
+		}
+		return (Number) value;
 	}
 
 	@Override
@@ -46,21 +53,9 @@ public class ArcusSessionMapper implements BiFunction<String, Map<String, Object
 		Assert.notEmpty(map, "map must not be empty");
 
 		MapSession session = new MapSession(sessionId);
-		Long creationTime = (Long) map.get(CREATION_TIME_KEY);
-		if (creationTime == null) {
-			handleMissingKey(CREATION_TIME_KEY);
-		}
-		session.setCreationTime(Instant.ofEpochMilli(creationTime));
-		Long lastAccessedTime = (Long) map.get(LAST_ACCESSED_TIME_KEY);
-		if (lastAccessedTime == null) {
-			handleMissingKey(LAST_ACCESSED_TIME_KEY);
-		}
-		session.setLastAccessedTime(Instant.ofEpochMilli(lastAccessedTime));
-		Integer maxInactiveInterval = (Integer) map.get(MAX_INACTIVE_INTERVAL_KEY);
-		if (maxInactiveInterval == null) {
-			handleMissingKey(MAX_INACTIVE_INTERVAL_KEY);
-		}
-		session.setMaxInactiveInterval(Duration.ofSeconds(maxInactiveInterval));
+		session.setCreationTime(Instant.ofEpochMilli(getRequiredNumber(map, CREATION_TIME_KEY).longValue()));
+		session.setLastAccessedTime(Instant.ofEpochMilli(getRequiredNumber(map, LAST_ACCESSED_TIME_KEY).longValue()));
+		session.setMaxInactiveInterval(Duration.ofSeconds(getRequiredNumber(map, MAX_INACTIVE_INTERVAL_KEY).longValue()));
 		map.forEach((name, value) -> {
 			if (name.startsWith(ATTRIBUTE_PREFIX)) {
 				session.setAttribute(name.substring(ATTRIBUTE_PREFIX.length()), value);
