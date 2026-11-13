@@ -107,16 +107,17 @@ public class ArcusIndexedSessionRepository
 		return session;
 	}
 
-	private void deleteInvalidSessionIDs(String indexBTreeKey) {
+	private void deleteInvalidSessionIDs(String principalName) {
+		String principalArcusKey = getPrincipalKey(principalName);
 		byte[] now = getEFlag(LocalDateTime.now(ZoneOffset.UTC));
 		ElementFlagFilter eFlagFilter = new ElementFlagFilter(ElementFlagFilter.CompOperands.LessThan, now);
 		CollectionFuture<Boolean> future = arcusClientPool
-				.asyncBopDelete(indexBTreeKey, startByteBkey, endByteBkey, eFlagFilter, 0, true);
+				.asyncBopDelete(principalArcusKey, startByteBkey, endByteBkey, eFlagFilter, 0, true);
 		Boolean succeed = getFromFuture(future);
 		if (Boolean.FALSE.equals(succeed)
 				&& !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND)
 				&& !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND_ELEMENT)) {
-			logger.error("Failed to delete invalid session ids in index btree(" + indexBTreeKey
+			logger.error("Failed to delete invalid session ids in index btree(" + principalArcusKey
 					+ ") Cause: " + future.getOperationStatus().getResponse());
 		}
 	}

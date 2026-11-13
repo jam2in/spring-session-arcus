@@ -500,6 +500,32 @@ class ArcusIndexedSessionRepositoryTests {
 	}
 
 	@Test
+	void findByIdWithPrincipalDeletesExpiredIndexElementsFromPrincipalKey() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		Instant now = Instant.now();
+		given(this.arcusClientPool.asyncMopGet(getKey("session-id"), false, false))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS,
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME,
+						"john")), 0));
+		given(this.arcusClientPool.asyncGetAttr(principalKey))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0));
+		given(this.arcusClientPool.asyncBopUpsert(eq(principalKey), any(byte[].class), any(byte[].class), any(),
+				any(CollectionAttributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(byte[].class), any(byte[].class), any(), eq(0),
+				eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		assertThat(this.arcusRepository.findById("session-id")).isNotNull();
+
+		verify(this.arcusClientPool).asyncBopDelete(eq(principalKey), any(byte[].class), any(byte[].class), any(),
+				eq(0), eq(true));
+	}
+
+	@Test
 	void delete() {
 		String attrName = "attrName";
 		MapSession expected = new MapSession();
