@@ -29,6 +29,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -57,6 +58,11 @@ public class ArcusIndexedSessionRepository
 
 	final byte[] maxEFlag = new byte[31];
 
+	/**
+	 * Filter to find elements of never-expiring sessions in the index btree.
+	 */
+	private final ElementFlagFilter neverExpiringEFlagFilter;
+
 	private final MessageDigest messageDigest;
 
 	/**
@@ -69,6 +75,7 @@ public class ArcusIndexedSessionRepository
 		super(arcusClientPool);
 		Arrays.fill(endByteBkey, (byte) 0xFF);
 		Arrays.fill(maxEFlag, (byte) 0xFF);
+		this.neverExpiringEFlagFilter = new ElementFlagFilter(ElementFlagFilter.CompOperands.Equal, maxEFlag);
 		try {
 			this.messageDigest = MessageDigest.getInstance("SHA-224");
 		} catch (NoSuchAlgorithmException e) {
@@ -142,7 +149,40 @@ public class ArcusIndexedSessionRepository
 				.stream().map(element -> (String) element.getValue())
 				.collect(Collectors.toSet());
 
-		return findByIds(sessionIds, principalArcusKey);
+		Map<String, ArcusSession> sessions = findByIds(sessionIds, principalArcusKey);
+		if (isLastNeverExpiringSessionRemovedFromMixedIndex(map.values(), sessions.keySet())) {
+			renewIndexExpireTime(principalArcusKey);
+		}
+		return sessions;
+	}
+
+	/**
+	 * Check with the elements already read from the index btree whether the expiration time of the index btree
+	 * has to be renewed, so that no additional operation is needed unless sessions with and without expiration
+	 * time are mixed in the index btree.
+	 *
+	 * @param elements elements of the index btree
+	 * @param remainingSessionIds ids of the sessions that remain in the index btree
+	 * @return true if all never-expiring sessions have been removed and sessions with expiration time remain
+	 */
+	private boolean isLastNeverExpiringSessionRemovedFromMixedIndex(Collection<Element<Object>> elements,
+			Set<String> remainingSessionIds) {
+		boolean neverExpiringSessionRemoved = false;
+		boolean expiringSessionRemains = false;
+		for (Element<Object> element : elements) {
+			boolean remains = remainingSessionIds.contains((String) element.getValue());
+			if (Arrays.equals(element.getEFlag(), maxEFlag)) {
+				if (remains) {
+					// a never-expiring session remains, so the index btree keeps never expiring.
+					return false;
+				}
+				neverExpiringSessionRemoved = true;
+			} else if (remains) {
+				expiringSessionRemains = true;
+			}
+		}
+		// if no session remains, the index btree has been removed by dropIfEmpty.
+		return neverExpiringSessionRemoved && expiringSessionRemains;
 	}
 
 	private Map<String, ArcusSession> findByIds(Set<String> sessionIds, String principalArcusKey) {
@@ -213,7 +253,7 @@ public class ArcusIndexedSessionRepository
 		Map<String, String> indexes = this.indexResolver.resolveIndexesFor(session);
 		String principalName = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
 		if (principalName != null) {
-			removeSessionIdFromIndex(principalName, sessionId);
+			removeSessionIdFromIndex(principalName, sessionId, session.getMaxInactiveInterval().isNegative());
 		}
 		super.deleteById(sessionId);
 	}
@@ -252,7 +292,7 @@ public class ArcusIndexedSessionRepository
 		// upsert this session id into the index btree
 		int indexExpireTime;
 		byte[] eFlag;
-		if (maxInactiveInterval.getSeconds() < 0) {
+		if (maxInactiveInterval.isNegative()) {
 			// should not expire the element and the index tree
 			indexExpireTime = 0;
 			eFlag = maxEFlag;
@@ -274,9 +314,10 @@ public class ArcusIndexedSessionRepository
 		}
 
 		// update expiration time only if index btree already exists before upsert
-		// and new expiration time is longer than origin.
-		if (attributes != null && attributes.getExpireTime() != 0
-				&& attributes.getExpireTime() < maxInactiveInterval.plusSeconds(ADDITIONAL_INDEX_EXPTIME).getSeconds()) {
+		// and new expiration time is longer than origin (0 means the index never expires).
+		boolean neverExpire = indexExpireTime == 0;
+		if (attributes != null && attributes.getExpireTime() != 0 && (neverExpire
+				|| attributes.getExpireTime() < maxInactiveInterval.plusSeconds(ADDITIONAL_INDEX_EXPTIME).getSeconds())) {
 			CollectionFuture<Boolean> setAttrFuture = ArcusIndexedSessionRepository.this.arcusClientPool
 					.asyncSetAttr(principalArcusKey, new Attributes(indexExpireTime));
 			succeed = getFromFuture(setAttrFuture);
@@ -287,13 +328,82 @@ public class ArcusIndexedSessionRepository
 		}
 	}
 
-	private void removeSessionIdFromIndex(String principalName, String sessionId) {
+	/**
+	 * remove session id from index btree.
+	 * The index btree is removed by dropIfEmpty when the last session id is removed.
+	 *
+	 * @param checkIndexExpireTime true if a never-expiring session is removed, so the expiration time
+	 *                             of index btree may have to be renewed
+	 */
+	private void removeSessionIdFromIndex(String principalName, String sessionId, boolean checkIndexExpireTime) {
 		String principalArcusKey = getPrincipalKey(principalName);
 		CollectionFuture<Boolean> future = this.arcusClientPool
 				.asyncBopDelete(principalArcusKey, getBkey(sessionId), null, true);
 		Boolean succeed = getFromFuture(future);
 		if (Boolean.FALSE.equals(succeed) && !future.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND_ELEMENT)) {
 			logger.warn("Failed to remove session id from index(" + principalArcusKey + ") :" + future.getOperationStatus().getResponse());
+		}
+		// DELETED_DROPPED means the index btree has been removed because it became empty.
+		if (checkIndexExpireTime && Boolean.TRUE.equals(succeed)
+				&& future.getOperationStatus().getResponse() == CollectionResponse.DELETED) {
+			renewIndexExpireTimeIfNoNeverExpiringSession(principalArcusKey);
+		}
+	}
+
+	/**
+	 * Renew the expiration time of index btree if no never-expiring session remains in it.
+	 * If all sessions of the principal never expire, this only checks that another never-expiring session
+	 * remains with a lightweight lookup, and the index btree keeps never expiring.
+	 * Only when sessions with and without expiration time are mixed in the index btree,
+	 * all elements are read to renew the expiration time.
+	 */
+	private void renewIndexExpireTimeIfNoNeverExpiringSession(String principalArcusKey) {
+		CollectionFuture<Map<ByteArrayBKey, Element<Object>>> future = this.arcusClientPool
+				.asyncBopGet(principalArcusKey, startByteBkey, endByteBkey, this.neverExpiringEFlagFilter, 0, 1,
+						false, false);
+		if (!CollectionUtils.isEmpty(getFromFuture(future))) {
+			return;
+		}
+		renewIndexExpireTime(principalArcusKey);
+	}
+
+	/**
+	 * Renew the expiration time of index btree after all never-expiring sessions are removed from it.
+	 * Its expiration time is set to the latest session expiration time + 5 minutes,
+	 * so that the index btree does not remain forever after all sessions expire.
+	 * The index btree keeps never expiring if a never-expiring session is added in the meantime.
+	 * This reads all elements of the index btree, so it should be called only when sessions with
+	 * and without expiration time are mixed in the index btree.
+	 */
+	private void renewIndexExpireTime(String principalArcusKey) {
+		CollectionFuture<Map<ByteArrayBKey, Element<Object>>> getFuture = this.arcusClientPool
+				.asyncBopGet(principalArcusKey, startByteBkey, endByteBkey, null, 0, 0, false, false);
+		Map<ByteArrayBKey, Element<Object>> elements = getFromFuture(getFuture);
+		if (CollectionUtils.isEmpty(elements)) {
+			// the index btree has already been removed because it became empty.
+			return;
+		}
+
+		long latestSessionExpireTime = 0;
+		for (Element<Object> element : elements.values()) {
+			byte[] eFlag = element.getEFlag();
+			if (Arrays.equals(eFlag, maxEFlag)) {
+				// another never-expiring session remains.
+				return;
+			}
+			if (eFlag != null && eFlag.length == Long.BYTES) {
+				latestSessionExpireTime = Math.max(latestSessionExpireTime, ByteBuffer.wrap(eFlag).getLong());
+			}
+		}
+
+		int indexExpireTime = (int) (latestSessionExpireTime + ADDITIONAL_INDEX_EXPTIME);
+		CollectionFuture<Boolean> setAttrFuture = this.arcusClientPool
+				.asyncSetAttr(principalArcusKey, new Attributes(indexExpireTime));
+		Boolean succeed = getFromFuture(setAttrFuture);
+		if (Boolean.FALSE.equals(succeed)
+				&& !setAttrFuture.getOperationStatus().getResponse().equals(CollectionResponse.NOT_FOUND)) {
+			throw new ArcusSystemException("Failed to renew expire time(" + indexExpireTime
+					+ ") for index btree(" + principalArcusKey + "): " + setAttrFuture.getOperationStatus());
 		}
 	}
 
@@ -324,10 +434,16 @@ public class ArcusIndexedSessionRepository
 
 		private String originalPrincipalName;
 
+		/**
+		 * maxInactiveInterval used when this session was added into the index btree.
+		 */
+		private Duration indexedMaxInactiveInterval;
+
 		ArcusSession(MapSession cached, boolean isNew) {
 			super(cached, isNew);
 			Map<String, String> indexes = ArcusIndexedSessionRepository.this.indexResolver.resolveIndexesFor(this);
 			this.originalPrincipalName = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
+			this.indexedMaxInactiveInterval = cached.getMaxInactiveInterval();
 		}
 
 		@Override
@@ -335,7 +451,10 @@ public class ArcusIndexedSessionRepository
 			// Update index when session ID changes
 			if (this.originalPrincipalName != null) {
 				addSessionIdToIndex(this.originalPrincipalName, newSessionId, getMaxInactiveInterval());
-				removeSessionIdFromIndex(this.originalPrincipalName, oldSessionId);
+				// if the new session id never expires, it keeps the index btree never expiring.
+				removeSessionIdFromIndex(this.originalPrincipalName, oldSessionId,
+						this.indexedMaxInactiveInterval.isNegative() && !getMaxInactiveInterval().isNegative());
+				this.indexedMaxInactiveInterval = getMaxInactiveInterval();
 			}
 		}
 
@@ -346,7 +465,8 @@ public class ArcusIndexedSessionRepository
 			String securityPrincipalSessionKey = getSessionAttrNameKey(SPRING_SECURITY_CONTEXT);
 			if (delta.containsKey(principalSessionKey) || delta.containsKey(securityPrincipalSessionKey)) {
 				if (!this.isNew && this.originalPrincipalName != null) {
-					removeSessionIdFromIndex(this.originalPrincipalName, getId());
+					removeSessionIdFromIndex(this.originalPrincipalName, getId(),
+							this.indexedMaxInactiveInterval.isNegative());
 				}
 				Map<String, String> indexes = ArcusIndexedSessionRepository.this.indexResolver.resolveIndexesFor(this);
 				String principalName = indexes.get(PRINCIPAL_NAME_INDEX_NAME);
@@ -354,13 +474,24 @@ public class ArcusIndexedSessionRepository
 				if (principalName != null) {
 					addSessionIdToIndex(principalName, getId(), getMaxInactiveInterval());
 				}
+				this.indexedMaxInactiveInterval = getMaxInactiveInterval();
+			} else if (!this.isNew && this.originalPrincipalName != null
+					&& !getMaxInactiveInterval().equals(this.indexedMaxInactiveInterval)) {
+				// Update index when maxInactiveInterval changes, so that the index btree never expires
+				// or can expire according to the new maxInactiveInterval.
+				addSessionIdToIndex(this.originalPrincipalName, getId(), getMaxInactiveInterval());
+				if (this.indexedMaxInactiveInterval.isNegative() && !getMaxInactiveInterval().isNegative()) {
+					renewIndexExpireTimeIfNoNeverExpiringSession(getPrincipalKey(this.originalPrincipalName));
+				}
+				this.indexedMaxInactiveInterval = getMaxInactiveInterval();
 			}
 		}
 
 		@Override
 		protected void cleanMissingSessionIndex(String originSessionId) {
 			if (this.originalPrincipalName != null) {
-				removeSessionIdFromIndex(this.originalPrincipalName, originSessionId);
+				removeSessionIdFromIndex(this.originalPrincipalName, originSessionId,
+						this.indexedMaxInactiveInterval.isNegative());
 			}
 		}
 	}

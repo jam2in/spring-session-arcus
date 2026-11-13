@@ -2,12 +2,16 @@ package com.jam2in.session.data.arcus;
 
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository.ArcusSession;
 import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.collection.Attributes;
 import net.spy.memcached.collection.ByteArrayBKey;
 import net.spy.memcached.collection.CollectionAttributes;
+import net.spy.memcached.collection.CollectionResponse;
 import net.spy.memcached.collection.Element;
+import net.spy.memcached.collection.ElementFlagFilter;
 import net.spy.memcached.internal.CollectionFuture;
 import net.spy.memcached.internal.OperationFuture;
 import net.spy.memcached.ops.CollectionOperationStatus;
+import net.spy.memcached.ops.Operation;
 import net.spy.memcached.transcoders.SerializingTranscoder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +31,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -44,6 +49,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -990,6 +996,308 @@ class ArcusIndexedSessionRepositoryTests {
 		String newSessionId = session.changeSessionId();
 		assertThat(oldSessionId).isEqualTo("original");
 		assertThat(newSessionId).isEqualTo("test");
+	}
+
+	@Test
+	void findByIdWithNeverExpiringSessionMakesIndexNeverExpire() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		Instant now = Instant.now();
+		given(this.arcusClientPool.asyncMopGet(eq(getKey("session-id")), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, -1,
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME,
+						"john")), 0));
+		CollectionAttributes existingIndexAttributes = new CollectionAttributes();
+		existingIndexAttributes.setExpireTime(600);
+		given(this.arcusClientPool.asyncGetAttr(principalKey))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(existingIndexAttributes), 0));
+		given(this.arcusClientPool.asyncBopUpsert(eq(principalKey), any(byte[].class), any(byte[].class), any(),
+				any(CollectionAttributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		given(this.arcusClientPool.asyncSetAttr(eq(principalKey), any(Attributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(byte[].class), any(byte[].class), any(), eq(0),
+				eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		assertThat(this.arcusRepository.findById("session-id")).isNotNull();
+
+		ArgumentCaptor<Attributes> attributes = ArgumentCaptor.forClass(Attributes.class);
+		verify(this.arcusClientPool).asyncSetAttr(eq(principalKey), attributes.capture());
+		assertThat(attributes.getValue().getExpireTime()).isZero();
+	}
+
+	@Test
+	void deleteByIdWhenLastNeverExpiringSessionOfMixedIndexThenRenewsIndexExpireTime() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenStoredSession("session-id", -1, "john");
+		givenIndexElementDeleted(principalKey, CollectionResponse.DELETED);
+		givenNeverExpiringIndexElements(principalKey);
+		LocalDateTime base = LocalDateTime.now(ZoneOffset.UTC).withNano(0);
+		givenIndexElements(principalKey,
+				indexElement("session-1", this.arcusRepository.getEFlag(base.plusSeconds(100))),
+				indexElement("session-2", this.arcusRepository.getEFlag(base.plusSeconds(1000))));
+		given(this.arcusClientPool.asyncSetAttr(eq(principalKey), any(Attributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		given(this.arcusClientPool.delete(getKey("session-id")))
+				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		this.arcusRepository.deleteById("session-id");
+
+		ArgumentCaptor<Attributes> attributes = ArgumentCaptor.forClass(Attributes.class);
+		verify(this.arcusClientPool).asyncSetAttr(eq(principalKey), attributes.capture());
+		assertThat(attributes.getValue().getExpireTime())
+				.isEqualTo((int) base.plusSeconds(1000 + 300).toEpochSecond(ZoneOffset.UTC));
+	}
+
+	@Test
+	void deleteByIdWhenAnotherNeverExpiringSessionRemainsThenDoesNotReadAllIndexElements() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenStoredSession("session-id", -1, "john");
+		givenIndexElementDeleted(principalKey, CollectionResponse.DELETED);
+		givenNeverExpiringIndexElements(principalKey, indexElement("session-2", neverExpireEFlag()));
+		given(this.arcusClientPool.delete(getKey("session-id")))
+				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		this.arcusRepository.deleteById("session-id");
+
+		verifyAllIndexElementsNotRead();
+		verify(this.arcusClientPool, never()).asyncSetAttr(anyString(), any());
+	}
+
+	@Test
+	void deleteByIdWhenLastNeverExpiringSessionThenDoesNotReadIndex() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenStoredSession("session-id", -1, "john");
+		// the index btree is removed by dropIfEmpty because it became empty
+		givenIndexElementDeleted(principalKey, CollectionResponse.DELETED_DROPPED);
+		given(this.arcusClientPool.delete(getKey("session-id")))
+				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		this.arcusRepository.deleteById("session-id");
+
+		verifyIndexNotRead();
+		verify(this.arcusClientPool, never()).asyncSetAttr(anyString(), any());
+	}
+
+	@Test
+	void deleteByIdWhenFiniteSessionThenDoesNotReadIndex() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenStoredSession("session-id", 1800, "john");
+		givenIndexElementDeleted(principalKey, CollectionResponse.DELETED);
+		given(this.arcusClientPool.delete(getKey("session-id")))
+				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		this.arcusRepository.deleteById("session-id");
+
+		verifyIndexNotRead();
+		verify(this.arcusClientPool, never()).asyncSetAttr(anyString(), any());
+	}
+
+	@Test
+	void saveWhenNeverExpiringSessionIdChangedThenDoesNotReadIndex() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenStoredSession("session-id", -1, "john");
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(anyString(), anyMap(), any()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0));
+		given(this.arcusClientPool.delete(getKey("session-id")))
+				.willReturn(new OperationFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		CollectionAttributes indexAttributes = new CollectionAttributes();
+		indexAttributes.setExpireTime(0);
+		given(this.arcusClientPool.asyncGetAttr(principalKey))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(indexAttributes), 0));
+		given(this.arcusClientPool.asyncBopUpsert(eq(principalKey), any(byte[].class), any(byte[].class), any(),
+				any(CollectionAttributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		givenIndexElementDeleted(principalKey, CollectionResponse.DELETED);
+		MapSession cached = new MapSession("session-id");
+		cached.setMaxInactiveInterval(Duration.ofSeconds(-1));
+		cached.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "john");
+		ArcusSession session = this.arcusRepository.new ArcusSession(cached, false);
+
+		session.changeSessionId();
+		this.arcusRepository.save(session);
+
+		verify(this.arcusClientPool).asyncBopDelete(eq(principalKey), any(byte[].class), any(), eq(true));
+		verifyIndexNotRead();
+		verify(this.arcusClientPool, never()).asyncSetAttr(anyString(), any());
+	}
+
+	@Test
+	void saveWhenMaxInactiveIntervalChangedFromNegativeThenRenewsIndexExpireTime() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenStoredSession("session-id", -1, "john");
+		given(this.arcusClientPool.asyncMopPipedUpdateBulk(eq(getKey("session-id")), anyMap()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0));
+		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		CollectionAttributes indexAttributes = new CollectionAttributes();
+		indexAttributes.setExpireTime(0);
+		given(this.arcusClientPool.asyncGetAttr(principalKey))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(indexAttributes), 0));
+		given(this.arcusClientPool.asyncBopUpsert(eq(principalKey), any(byte[].class), any(byte[].class), any(),
+				any(CollectionAttributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		givenNeverExpiringIndexElements(principalKey);
+		LocalDateTime base = LocalDateTime.now(ZoneOffset.UTC).withNano(0);
+		givenIndexElements(principalKey,
+				indexElement("session-id", this.arcusRepository.getEFlag(base.plusSeconds(1800))));
+		MapSession cached = new MapSession("session-id");
+		cached.setMaxInactiveInterval(Duration.ofSeconds(-1));
+		cached.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "john");
+		ArcusSession session = this.arcusRepository.new ArcusSession(cached, false);
+
+		session.setMaxInactiveInterval(Duration.ofSeconds(1800));
+		this.arcusRepository.save(session);
+
+		ArgumentCaptor<Attributes> attributes = ArgumentCaptor.forClass(Attributes.class);
+		verify(this.arcusClientPool, atLeastOnce()).asyncSetAttr(eq(principalKey), attributes.capture());
+		assertThat(attributes.getValue().getExpireTime())
+				.isEqualTo((int) base.plusSeconds(1800 + 300).toEpochSecond(ZoneOffset.UTC));
+	}
+
+	@Test
+	void findByPrincipalNameWhenLastNeverExpiringSessionOfMixedIndexIsMissingThenRenewsIndexExpireTime() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenInvalidIndexElementsDeleted();
+		given(this.arcusClientPool.asyncMopGet(eq(getKey("missing-id")), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0));
+		givenStoredSession("finite-id", 1800, "john");
+		given(this.arcusClientPool.asyncBopDelete(eq(principalKey), any(byte[].class), any(), eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		LocalDateTime base = LocalDateTime.now(ZoneOffset.UTC).withNano(0);
+		Element<Object> finite = indexElement("finite-id", this.arcusRepository.getEFlag(base.plusSeconds(1800)));
+		Map<ByteArrayBKey, Element<Object>> before = elements(indexElement("missing-id", neverExpireEFlag()), finite);
+		given(this.arcusClientPool.asyncBopGet(eq(principalKey), any(byte[].class), any(byte[].class), eq(null),
+				eq(0), eq(0), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(before), 0))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(elements(finite)), 0));
+		given(this.arcusClientPool.asyncSetAttr(eq(principalKey), any(Attributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		assertThat(this.arcusRepository
+				.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "john"))
+				.containsOnlyKeys("finite-id");
+
+		// read once to find sessions and once more to renew the expire time of the index btree
+		verify(this.arcusClientPool, times(2)).asyncBopGet(eq(principalKey), any(byte[].class), any(byte[].class),
+				eq(null), eq(0), eq(0), eq(false), eq(false));
+		ArgumentCaptor<Attributes> attributes = ArgumentCaptor.forClass(Attributes.class);
+		verify(this.arcusClientPool).asyncSetAttr(eq(principalKey), attributes.capture());
+		assertThat(attributes.getValue().getExpireTime())
+				.isEqualTo((int) base.plusSeconds(1800 + 300).toEpochSecond(ZoneOffset.UTC));
+	}
+
+	@Test
+	void findByPrincipalNameWhenAllSessionsNeverExpireAndOneIsMissingThenDoesNotRenewIndexExpireTime() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenInvalidIndexElementsDeleted();
+		given(this.arcusClientPool.asyncMopGet(eq(getKey("missing-id")), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0));
+		givenStoredSession("alive-id", -1, "john");
+		given(this.arcusClientPool.asyncBopDelete(eq(principalKey), any(byte[].class), any(), eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		givenIndexElements(principalKey,
+				indexElement("missing-id", neverExpireEFlag()),
+				indexElement("alive-id", neverExpireEFlag()));
+
+		assertThat(this.arcusRepository
+				.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "john"))
+				.containsOnlyKeys("alive-id");
+
+		verify(this.arcusClientPool, times(1)).asyncBopGet(eq(principalKey), any(byte[].class), any(byte[].class),
+				any(), anyInt(), anyInt(), any(Boolean.class), any(Boolean.class));
+		verify(this.arcusClientPool, never()).asyncSetAttr(anyString(), any());
+	}
+
+	@Test
+	void findByPrincipalNameWhenOnlyNeverExpiringSessionIsMissingThenDoesNotRenewIndexExpireTime() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenInvalidIndexElementsDeleted();
+		given(this.arcusClientPool.asyncMopGet(eq(getKey("missing-id")), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0));
+		given(this.arcusClientPool.asyncBopDelete(eq(principalKey), any(byte[].class), any(), eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		givenIndexElements(principalKey, indexElement("missing-id", neverExpireEFlag()));
+
+		assertThat(this.arcusRepository
+				.findByIndexNameAndIndexValue(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "john"))
+				.isEmpty();
+
+		// the index btree is removed by dropIfEmpty, so it is not read again
+		verify(this.arcusClientPool, times(1)).asyncBopGet(eq(principalKey), any(byte[].class), any(byte[].class),
+				any(), anyInt(), anyInt(), any(Boolean.class), any(Boolean.class));
+		verify(this.arcusClientPool, never()).asyncSetAttr(anyString(), any());
+	}
+
+	private void givenIndexElementDeleted(String principalKey, CollectionResponse response) {
+		CollectionFuture<Boolean> future = new CollectionFuture<>(new CountDownLatch(0), 0);
+		future.setOperation(mock(Operation.class));
+		future.set(true, new CollectionOperationStatus(true, response.name(), response));
+		given(this.arcusClientPool.asyncBopDelete(eq(principalKey), any(byte[].class), any(), eq(true)))
+				.willReturn(future);
+	}
+
+	private void givenInvalidIndexElementsDeleted() {
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(byte[].class), any(byte[].class), any(),
+				eq(0), eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+	}
+
+	@SafeVarargs
+	private void givenNeverExpiringIndexElements(String principalKey, Element<Object>... elements) {
+		given(this.arcusClientPool.asyncBopGet(eq(principalKey), any(byte[].class), any(byte[].class),
+				any(ElementFlagFilter.class), eq(0), eq(1), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(elements(elements)), 0));
+	}
+
+	private void verifyIndexNotRead() {
+		verify(this.arcusClientPool, never()).asyncBopGet(anyString(), any(byte[].class), any(byte[].class), any(),
+				anyInt(), anyInt(), any(Boolean.class), any(Boolean.class));
+	}
+
+	private void verifyAllIndexElementsNotRead() {
+		verify(this.arcusClientPool, never()).asyncBopGet(anyString(), any(byte[].class), any(byte[].class), eq(null),
+				anyInt(), anyInt(), any(Boolean.class), any(Boolean.class));
+	}
+
+	private void givenStoredSession(String sessionId, int maxInactiveIntervalSeconds, String principalName) {
+		Instant now = Instant.now();
+		given(this.arcusClientPool.asyncMopGet(eq(getKey(sessionId)), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, maxInactiveIntervalSeconds,
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME,
+						principalName)), 0));
+	}
+
+	@SafeVarargs
+	private void givenIndexElements(String principalKey, Element<Object>... elements) {
+		given(this.arcusClientPool.asyncBopGet(eq(principalKey), any(byte[].class), any(byte[].class), eq(null),
+				eq(0), eq(0), eq(false), eq(false)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(elements(elements)), 0));
+	}
+
+	@SafeVarargs
+	private Map<ByteArrayBKey, Element<Object>> elements(Element<Object>... elements) {
+		Map<ByteArrayBKey, Element<Object>> map = new HashMap<>();
+		for (Element<Object> element : elements) {
+			map.put(new ByteArrayBKey(element.getByteArrayBkey()), element);
+		}
+		return map;
+	}
+
+	private Element<Object> indexElement(String sessionId, byte[] eFlag) {
+		return new Element<>(this.arcusRepository.getBkey(sessionId), sessionId, eFlag);
+	}
+
+	private static byte[] neverExpireEFlag() {
+		byte[] eFlag = new byte[31];
+		Arrays.fill(eFlag, (byte) 0xFF);
+		return eFlag;
 	}
 
 	private String getKey(String id) {

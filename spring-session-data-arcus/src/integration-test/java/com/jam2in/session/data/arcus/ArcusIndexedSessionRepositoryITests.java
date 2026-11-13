@@ -157,6 +157,114 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
+	void deleteNeverExpiringSessionRenewsIndexExpireTime() throws ExecutionException, InterruptedException {
+		String principalName = "deleteNeverExpiringSessionRenewsIndexExpireTime" + UUID.randomUUID();
+		ArcusSession neverExpiring = saveSessionWithPrincipal(principalName, Duration.ofSeconds(-1));
+		ArcusSession finite = saveSessionWithPrincipal(principalName, Duration.ofSeconds(60));
+		assertEquals(0, getIndexAttributes(principalName).getExpireTime());
+
+		this.repository.deleteById(neverExpiring.getId());
+
+		CollectionAttributes attrForIndex = getIndexAttributes(principalName);
+		assertThat(attrForIndex.getExpireTime()).isBetween(1, 60 + 300 + 1);
+		assertThat(this.repository.findByPrincipalName(principalName).keySet()).containsExactly(finite.getId());
+	}
+
+	@Test
+	void deleteNeverExpiringSessionKeepsIndexNeverExpiringWhenAnotherRemains()
+			throws ExecutionException, InterruptedException {
+		String principalName = "deleteNeverExpiringSessionKeepsIndexNeverExpiringWhenAnotherRemains" + UUID.randomUUID();
+		ArcusSession neverExpiring1 = saveSessionWithPrincipal(principalName, Duration.ofSeconds(-1));
+		ArcusSession neverExpiring2 = saveSessionWithPrincipal(principalName, Duration.ofSeconds(-1));
+		saveSessionWithPrincipal(principalName, Duration.ofSeconds(60));
+
+		this.repository.deleteById(neverExpiring1.getId());
+
+		assertEquals(0, getIndexAttributes(principalName).getExpireTime());
+		assertThat(this.repository.findByPrincipalName(principalName)).containsKey(neverExpiring2.getId());
+	}
+
+	@Test
+	void deleteLastNeverExpiringSessionRemovesIndex() throws ExecutionException, InterruptedException {
+		String principalName = "deleteLastNeverExpiringSessionRemovesIndex" + UUID.randomUUID();
+		ArcusSession neverExpiring = saveSessionWithPrincipal(principalName, Duration.ofSeconds(-1));
+
+		this.repository.deleteById(neverExpiring.getId());
+
+		assertNull(getIndexAttributes(principalName));
+	}
+
+	@Test
+	void deleteNeverExpiringSessionsWhenAllSessionsNeverExpire() throws ExecutionException, InterruptedException {
+		String principalName = "deleteNeverExpiringSessionsWhenAllSessionsNeverExpire" + UUID.randomUUID();
+		ArcusSession neverExpiring1 = saveSessionWithPrincipal(principalName, Duration.ofSeconds(-1));
+		ArcusSession neverExpiring2 = saveSessionWithPrincipal(principalName, Duration.ofSeconds(-1));
+
+		this.repository.deleteById(neverExpiring1.getId());
+
+		assertEquals(0, getIndexAttributes(principalName).getExpireTime());
+		assertThat(this.repository.findByPrincipalName(principalName).keySet())
+				.containsExactly(neverExpiring2.getId());
+
+		this.repository.deleteById(neverExpiring2.getId());
+
+		assertNull(getIndexAttributes(principalName));
+	}
+
+	@Test
+	void changeMaxInactiveIntervalFromNegativeRenewsIndexExpireTime() throws ExecutionException, InterruptedException {
+		String principalName = "changeMaxInactiveIntervalFromNegativeRenewsIndexExpireTime" + UUID.randomUUID();
+		ArcusSession saved = saveSessionWithPrincipal(principalName, Duration.ofSeconds(-1));
+		assertEquals(0, getIndexAttributes(principalName).getExpireTime());
+
+		ArcusSession session = this.repository.findById(saved.getId());
+		session.setMaxInactiveInterval(Duration.ofSeconds(60));
+		this.repository.save(session);
+
+		assertThat(getIndexAttributes(principalName).getExpireTime()).isBetween(1, 60 + 300 + 1);
+		assertThat(this.repository.findByPrincipalName(principalName).keySet()).containsExactly(saved.getId());
+	}
+
+	@Test
+	void changeMaxInactiveIntervalToNegativeMakesIndexNeverExpire() throws ExecutionException, InterruptedException {
+		String principalName = "changeMaxInactiveIntervalToNegativeMakesIndexNeverExpire" + UUID.randomUUID();
+		ArcusSession saved = saveSessionWithPrincipal(principalName, Duration.ofSeconds(60));
+		assertThat(getIndexAttributes(principalName).getExpireTime()).isPositive();
+
+		ArcusSession session = this.repository.findById(saved.getId());
+		session.setMaxInactiveInterval(Duration.ofSeconds(-1));
+		this.repository.save(session);
+
+		assertEquals(0, getIndexAttributes(principalName).getExpireTime());
+	}
+
+	@Test
+	void findByPrincipalNameWhenNeverExpiringSessionIsMissingRenewsIndexExpireTime()
+			throws ExecutionException, InterruptedException {
+		String principalName = "findByPrincipalNameWhenNeverExpiringSessionIsMissing" + UUID.randomUUID();
+		ArcusSession neverExpiring = saveSessionWithPrincipal(principalName, Duration.ofSeconds(-1));
+		ArcusSession finite = saveSessionWithPrincipal(principalName, Duration.ofSeconds(60));
+		// session data is removed without going through the repository (e.g. evicted)
+		this.arcusClientPool.delete(this.repository.getSessionKey(neverExpiring.getId())).get();
+
+		assertThat(this.repository.findByPrincipalName(principalName).keySet()).containsExactly(finite.getId());
+		assertThat(getIndexAttributes(principalName).getExpireTime()).isBetween(1, 60 + 300 + 1);
+	}
+
+	private ArcusSession saveSessionWithPrincipal(String principalName, Duration maxInactiveInterval) {
+		ArcusSession session = this.repository.createSession();
+		session.setMaxInactiveInterval(maxInactiveInterval);
+		session.setAttribute(INDEX_NAME, principalName);
+		this.repository.save(session);
+		return session;
+	}
+
+	private CollectionAttributes getIndexAttributes(String principalName)
+			throws ExecutionException, InterruptedException {
+		return this.arcusClientPool.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
+	}
+
+	@Test
 	void setMaxInactiveIntervalZero() {
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setMaxInactiveInterval(Duration.ofSeconds(0));
