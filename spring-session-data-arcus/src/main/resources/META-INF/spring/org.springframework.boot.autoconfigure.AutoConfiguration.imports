@@ -1,1 +1,2 @@
 com.jam2in.session.data.arcus.config.auto.ArcusSessionAutoConfiguration
+com.jam2in.session.data.arcus.config.auto.ArcusClientPoolAutoConfiguration
