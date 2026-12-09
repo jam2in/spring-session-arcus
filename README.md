@@ -1,7 +1,7 @@
 # Spring Session Arcus
 
 Spring Session Arcus provides an API and implementations for managing user's session information with Arcus.
-This could be make it easier to support high available clustered sessions.
+This makes it easier to support highly available clustered sessions.
 For now, it only provides HttpSession, and it will be extended to support WebFlux in the future.
 
 > [!NOTE]
@@ -11,125 +11,103 @@ For now, it only provides HttpSession, and it will be extended to support WebFlu
 
 # Getting Started
 
+## Requirements
+
+- Java 17 or later
+- Spring Boot 3.2 / Spring Session 3.2 or later
+- ARCUS Java Client 1.16.0 or later (the collection transcoder API is required)
+
 ## Dependency
 - Add dependency to use Spring Session Arcus.
+  Spring Session Arcus includes ARCUS Java Client 1.16.3 (`com.jam2in.arcus:arcus-java-client`) as a dependency,
+  so you don't need to add it to your project.
+  To use another version, declare `com.jam2in.arcus:arcus-java-client` in your project.
 
 **Gradle**
 ```groovy
-implementation 'com.jam2in.arcus:spring-session-arcus:0.1.0'
+implementation 'com.jam2in.arcus:spring-session-data-arcus:0.1.0'
 ```
 
 **Maven**
 ```xml
 <dependency>
     <groupId>com.jam2in.arcus</groupId>
-    <artifactId>spring-session-arcus</artifactId>
+    <artifactId>spring-session-data-arcus</artifactId>
     <version>0.1.0</version>
 </dependency>
 ```
 
-## Configuration
-
-To use Spring Session Arcus, you need to register beans or properties.
-Before describing how to configure, let's look at the differences
-between ArcusSessionRepository and ArcusIndexedSessionRepository.
-
 ## ArcusSessionRepository vs ArcusIndexedSessionRepository
 
-- `ArcusSessionRepository` and `ArcusIndexedSessionRepository` have differences in how they manage sessions.
-- `ArcusSessionRepository`: This is basic implementation that stores session information in Arcus without indexing.
-  Each session is mapped to a unique session id and stored with expiration time.
-  When a session needs to be retrieved, the repository finds the session by session id from Arcus.
-- `ArcusIndexedSessionRepository`: This is an extended implementation that provides indexing capabilities.
-  The indexing feature allows you to find all sessions associated with a specific user (principal name).
-  It stores session IDs in a B+tree collection structure, enabling efficient lookups by principal name.
-  This is particularly useful for managing multiple sessions per user across different devices or browsers,
-  and for implementing features like "logout from all devices".
+Spring Session Arcus provides two session repositories.
 
-## Configure ArcusSessionRepository
+- `ArcusSessionRepository`: stores each session in Arcus with its expiration time and finds the session by session id.
+  This is the default.
+- `ArcusIndexedSessionRepository`: also indexes sessions by principal name in a B+tree,
+  so you can find all sessions of a user. Use it to manage each user's sessions across devices or browsers,
+  e.g. to implement "logout from all devices".
 
-**Using Spring Boot Properties(yml)**
+## Configuration
 
-If you're using Spring Boot, you can configure the `ArcusSessionRepository` by setting properties.
-> [!WARNING]
-> This could not be applied if you have dependencies on other Spring Session implementations.
+Set the `spring.session.arcus` properties.
+Spring Session Arcus creates an `ArcusClientPool` and a session repository from them.
+
 ```yml
 spring:
   session:
+    timeout: 30m
     arcus:
+      address: 127.0.0.1:2181
+      service-code: test
       repository-type: default
-      prefix: prod-auth
-      flush-mode: on-save
-      save-mode: on-set-attribute
 ```
 
-And you must register ArcusClientPool bean in the configuration class for connection with Arcus server.
-```java
-@Configuration
-public class ArcusConfig {
-  @Bean
-  public ArcusClientPool arcusClientPool() {
-    String zkAddress = "localhost:2181";
-    String serviceCode = "test";
-    int poolSize = 8;
+| Property | Default | Description |
+|---|---|---|
+| `spring.session.timeout` | `server.servlet.session.timeout` (30 minutes) | Session timeout. |
+| `spring.session.arcus.address` | `127.0.0.1:2181` | ZooKeeper address of the Arcus cluster. |
+| `spring.session.arcus.service-code` | | Arcus service code. Spring Session Arcus creates an `ArcusClientPool` only when you set it. |
+| `spring.session.arcus.pool-size` | `4` | Number of clients in the `ArcusClientPool`. |
+| `spring.session.arcus.repository-type` | `default` | `default` (`ArcusSessionRepository`) or `indexed` (`ArcusIndexedSessionRepository`). |
+| `spring.session.arcus.prefix` | `spring_session` | Prefix of the session keys. It cannot contain `:`. |
+| `spring.session.arcus.flush-mode` | `on-save` | When to write session changes to Arcus. `on-save` or `immediate`. |
+| `spring.session.arcus.save-mode` | `on-set-attribute` | Which session changes to save. `on-set-attribute`, `on-get-attribute` or `always`. |
 
-    return ArcusClient.createArcusClientPool(zkAddress, serviceCode, new ConnectionFactoryBuilder(), poolSize);
-  }
-}
-```
-
-**Using Annotation**
-
-You can configure the `ArcusSessionRepository` by using `@EnableArcusHttpSession` annotation.
-```java
-@Configuration
-@EnableArcusHttpSession
-public class ArcusConfig {
-  @Bean
-  public ArcusClientPool arcusClientPool() {
-    String zkAddress = "localhost:2181";
-    String serviceCode = "test";
-    int poolSize = 8;
-
-    return ArcusClient.createArcusClientPool(zkAddress, serviceCode, new ConnectionFactoryBuilder(), poolSize);
-  }
-}
-```
-
-## Configure ArcusIndexedSessionRepository
-
-**Using Spring Boot properties(yml)**
-
-If you're using Spring Boot, you can configure the `ArcusIndexedSessionRepository` by setting properties.
 > [!WARNING]
-> This could not be applied if you have dependencies on other Spring Session implementations.
-```yml
-spring:
-  session:
-    arcus:
-      repository-type: indexed
-      prefix: prod-auth
-      flush-mode: on-save
-      save-mode: on-set-attribute
-```
+> Spring Session Arcus does not create a session repository if another `SessionRepository` bean is registered,
+> e.g. by another Spring Session implementation such as `spring-session-data-redis`.
 
-And you must register ArcusClientPool bean in the configuration class for connection with Arcus server.
-```java
-@Configuration
-public class ArcusConfig {
-  @Bean
-  public ArcusClientPool arcusClientPool() {
-    String zkAddress = "localhost:2181";
-    String serviceCode = "test";
-    int poolSize = 8;
+### ArcusClientPool and Collection Transcoder
 
-    return ArcusClient.createArcusClientPool(zkAddress, serviceCode, new ConnectionFactoryBuilder(), poolSize);
-  }
-}
-```
+Spring Session Arcus creates the `ArcusClientPool` with a `SerializingTranscoder`
+that serializes every collection element with JDK serialization.
 
-After setting up the configuration, you should add index attribute to the session.
-This is an example login filter integrated with Spring Security that shows how to add index attribute to the session.
+> [!IMPORTANT]
+> With the default `ArcusClientPool`, every object you store in the session must implement `Serializable`.
+
+To use another transcoder, register your own `ArcusClientPool` bean and set its collection transcoder.
+Spring Session Arcus then uses the bean instead of creating one.
+
+- Enable `forceSerializeForCollection` of the collection transcoder.
+  Otherwise, Spring Session Arcus fails to create the session repository with `IllegalArgumentException`.
+- The transcoder must serialize every session attribute, including the Spring Security `SecurityContext`.
+- If you register multiple `ArcusClientPool` beans, mark the bean for Spring Session with `@SpringSessionArcusClientPool`.
+
+If you set neither `service-code` nor an `ArcusClientPool` bean, Spring Session Arcus does not create a session repository.
+
+## Using ArcusIndexedSessionRepository
+
+Set `spring.session.arcus.repository-type` to `indexed`.
+`ArcusIndexedSessionRepository` indexes sessions by the principal name.
+The principal name is resolved by `PrincipalNameIndexResolver` by default, in the following order.
+
+1. The `FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME` session attribute (must be a `String`)
+2. The name of the `Authentication` in the Spring Security `SecurityContext` stored in the session
+
+So if you use Spring Security's default session management, no additional code is required.
+Otherwise, set the index attribute to the session by yourself.
+This is an example login filter that shows how to add index attribute to the session.
+You can also register your own `IndexResolver<Session>` bean to change how the principal name is resolved.
 
 ```java
 public class LoginFilter extends UsernamePasswordAuthenticationFilter {
@@ -146,10 +124,10 @@ public class LoginFilter extends UsernamePasswordAuthenticationFilter {
                                           FilterChain chain,
                                           Authentication authResult) {
     // Add index attribute to the session
-    request.getSession().setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, authResult.getPrincipal());
+    request.getSession().setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, authResult.getName());
     try {
+      response.setContentType(MediaType.TEXT_PLAIN_VALUE);
       response.getWriter().write("login success");
-      response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     } catch (Exception e) {
       logger.error(e.getMessage(), e);
     }
@@ -164,30 +142,8 @@ public class LoginFilter extends UsernamePasswordAuthenticationFilter {
 }
 ```
 
-**Using Annotation**
+### Finding All Sessions of Specific User
 
-You can configure the `ArcusIndexedSessionRepository` by using `@EnableArcusIndexedHttpSession` annotation.
-```java
-@Configuration
-@EnableArcusIndexedHttpSession
-public class ArcusConfig {
-  @Bean
-  public ArcusClientPool arcusClientPool() {
-    String zkAddress = "localhost:2181";
-    String serviceCode = "test";
-    int poolSize = 8;
-
-    return ArcusClient.createArcusClientPool(zkAddress, serviceCode, new ConnectionFactoryBuilder(), poolSize);
-  }
-}
-```
-
-As same as configuring with Spring Boot properties, you should add index attribute to the session.
-You can reference above example login filter integrated with Spring Security that shows how to add index attribute to the session.
-
-## Finding All Sessions of Specific User
-
-By retrieving all sessions of a user, managing each user's sessions across devices or browsers can be easier.
 `ArcusIndexedSessionRepository` provides a method to find all sessions of a user.
 
 ```java
@@ -207,135 +163,90 @@ public void removeSession(Principal principal, String sessionIdToDelete) {
 }
 ```
 
-# API Documentation
+## Customizing the Session Repository
 
-## ArcusSessionRepository
+The session repository uses the following beans if they are registered.
 
-### Instantiating a `ArcusSessionRepository`
-The following example shows how to create a new instance:
+- `SessionIdGenerator`: generates session ids. The default is `UuidSessionIdGenerator`.
+- `IndexResolver<Session>`: resolves the principal name for `ArcusIndexedSessionRepository`.
+  The default is `PrincipalNameIndexResolver`.
+- `SessionRepositoryCustomizer<ArcusSessionRepository>` or `SessionRepositoryCustomizer<ArcusIndexedSessionRepository>`:
+  customizes the session repository after it is created,
+  e.g. `setArcusSessionMapper(...)` to change how the stored map is converted to a session.
+
+## Using Annotation
+
+Instead of the properties, you can add `@EnableArcusHttpSession` (`ArcusSessionRepository`)
+or `@EnableArcusIndexedHttpSession` (`ArcusIndexedSessionRepository`) to a configuration class.
+
 ```java
-String zkAddress = "localhost:2181";
-String serviceCode = "test";
-int poolSize = 8;
-
-ArcusClientPool arcusClientPool = ArcusClient.createArcusClientPool(zkAddress, serviceCode, new ConnectionFactoryBuilder(), poolSize);
-ObjectMapper objectMapper = new ObjectMapper();
-
-ArcusSessionRepository repository = new ArcusSessionRepository(arcusClientPool, objectMapper);
+@Configuration
+@EnableArcusIndexedHttpSession(maxInactiveIntervalInSeconds = 3600)
+public class SessionConfig {
+}
 ```
-For additional information on how to create a ArcusClientPool, see the Arcus Java Client Reference.
 
-### Using `@EnableArcusHttpSession`
-The simplest way to create a new ArcusSessionRepository is to use the `@EnableArcusHttpSession` annotation.
-You can use the following attributes to customize the configuration:
+The annotation has the following attributes.
+Spring Session Arcus ignores `spring.session.arcus.repository-type`, `prefix`, `flush-mode`, `save-mode` and `spring.session.timeout`
+in this case, but still creates the `ArcusClientPool` from `address`, `service-code` and `pool-size`.
 
-- `maxInactiveIntervalInSeconds`: The amount of time before the session expires, in seconds. The default is 1800 seconds (30 minutes).
-- `prefix`: The prefix to use for the session keys
-- `flushMode`: Allow specifying when the session data is written to Arcus. The default is only when `save` is invoked on ArcusSessionRepository.
-- `saveMode`: Allow specifying when the session data is saved to Arcus. The default is only when session attributes are changed.
+- `maxInactiveIntervalInSeconds`: session timeout in seconds. The default is 1800 (30 minutes).
+- `prefix`: prefix of the session keys. The default is `spring_session`. It resolves placeholders such as `${...}`.
+- `flushMode`: when to write session changes to Arcus. The default is `FlushMode.ON_SAVE`.
+- `saveMode`: which session changes to save. The default is `SaveMode.ON_SET_ATTRIBUTE`.
 
-### Storage Details
-Arcus stores session information into a map structure, so it can be retrieved by using `mop get <key> 0 0` command.
-The example of session data is shown below. session attributes are optional and can be added or removed by HttpSession API.
+# Storage Details
+
+## Session
+
+Arcus stores each session in a map, so you can retrieve it by using `mop get <key> 0 0` command.
+Session attributes are optional and can be added or removed by HttpSession API.
+With the default `ArcusClientPool`, Arcus stores every element value as a JDK serialized `byte[]`.
+This includes session attributes, `maxInactiveInterval`, `creationTime` and `lastAccessedTime`.
+The example below shows each serialized value in angle brackets instead of the actual bytes.
 ```bash
 > mop get spring_session:3b190928-a109-459f-bed2-7e2f42a7839c 0 0
-VALUE 0 5
-sessionAttr:principal 24 java.lang.String|"user1"
-sessionAttr:authorities 65 java.util.Collections$UnmodifiableRandomAccessList|["ROLE_ADMIN"]
-maxInactiveInterval 22 java.lang.Integer|1800
-creationTime 28 java.lang.Long|1718884376109
-lastAccessedTime 28 java.lang.Long|1718884376109
+VALUE 1 5
+# <field> <bytes> <data>
+sessionAttr:principal 12 <JDK serialized "user1">
+sessionAttr:authorities 245 <JDK serialized ["ROLE_ADMIN"]>
+maxInactiveInterval 81 <JDK serialized 1800>
+creationTime 82 <JDK serialized 1718884376109L>
+lastAccessedTime 82 <JDK serialized 1718884376109L>
 END
 ```
 
-Expire time of session data is managed by Arcus itself, and it can be retrieved by using `getattr <key> expiretime` command.
-The expiration time is set to Unix time, which is the last access time plus the maximum inactivity interval.
+Arcus manages the expiration time of the session, and you can retrieve it by using `getattr <key> expiretime` command.
+When the session is saved, the expiration time is set to Unix time, which is the saved time plus the maximum
+inactivity interval, and `getattr` shows the remaining seconds until the session expires.
+If the maximum inactivity interval is negative, the expiration time is set to 0 which means the session never expires.
 ```bash
 > getattr spring_session:3b190928-a109-459f-bed2-7e2f42a7839c expiretime
-```
-
-## ArcusIndexedSessionRepository
-
-### Instantiating a `ArcusIndexedSessionRepository`
-The following example shows how to create a new instance:
-```java
-String zkAddress = "localhost:2181";
-String serviceCode = "test";
-int poolSize = 8;
-
-ArcusClientPool arcusClientPool = ArcusClient.createArcusClientPool(zkAddress, serviceCode, new ConnectionFactoryBuilder(), poolSize);
-ObjectMapper objectMapper = new ObjectMapper();
-
-ArcusIndexedSessionRepository repository = new ArcusIndexedSessionRepository(arcusClientPool, objectMapper);
-```
-For additional information on how to create a ArcusClientPool, see the Arcus Java Client Reference.
-
-### Using `@EnableArcusIndexedHttpSession`
-The simplest way to create a new ArcusIndexedSessionRepository is to use the `@EnableArcusIndexedHttpSession` annotation.
-You can use the following attributes to customize the configuration:
-
-- `maxInactiveIntervalInSeconds`: The amount of time before the session expires, in seconds
-- `prefix`: The prefix to use for the session keys
-- `flushMode`: Allow specifying when the session data is written to Arcus. The default is only when `save` is invoked on ArcusSessionRepository.
-- `saveMode`: Allow specifying when the session data is saved to Arcus. The default is only when session attributes are changed.
-
-### Storage Details
-
-**Session Information**
-
-Arcus stores session information into a map structure, so it can be retrieved by using `mop get <key> 0 0` command.
-The example of session data is shown below. session attributes are optional and can be added or removed by HttpSession API.
-```bash
-> mop get spring_session:aa267e38-8cce-475d-b775-1a0e16a9e896 0 0
-VALUE 0 6
-sessionAttr:principal 24 java.lang.String|"user1"
-sessionAttr:org.springframework.session.FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME 24 java.lang.String|"user1"
-sessionAttr:authorities 65 java.util.Collections$UnmodifiableRandomAccessList|["ROLE_ADMIN"]
-maxInactiveInterval 22 java.lang.Integer|1800
-creationTime 28 java.lang.Long|1718932448041
-lastAccessedTime 28 java.lang.Long|1718932532297
+ATTR expiretime=1800
 END
 ```
 
-Expire time of session data is managed by Arcus itself, and it can be retrieved by using `getattr <key> expiretime` command.
-The expiration time is set to Unix time, which is the last access time plus the maximum inactivity interval.
-```bash
-> getattr spring_session:aa267e38-8cce-475d-b775-1a0e16a9e896 expiretime
-```
+## Index
 
-**Index Information**
-
-Arcus stores session IDs by principal name in a B+tree structure, which can be retrieved using the `bop get` command.
+`ArcusIndexedSessionRepository` stores session IDs by principal name in a B+tree,
+so you can retrieve them by using `bop get` command.
 The B+tree uses SHA-224 hashed session IDs as bkeys and stores an eflag representing the session expiration time.
-When sessions are retrieved by principal name, expired sessions (with eflag < current time) are automatically cleaned up.
+Each element stores the session ID serialized in the same way as session data.
+When sessions are found by principal name, elements whose eflag (expiration time) has passed
+and elements whose session no longer exists are removed from the index.
 The index B+tree has an expiration time set to the latest session expiration plus 300 seconds (5 minutes) as a safety margin.
-If a session with maxInactiveInterval set to negative (never expire) is added, the index B+tree expiration is set to 0 (never expire).
+The index B+tree can have up to 4000 elements, so up to 4000 sessions can be indexed by a principal name.
+Saving one more session of the same principal fails with `ArcusSystemException`.
+
+> [!WARNING]
+> Do not use never-expiring sessions (negative maxInactiveInterval) with `ArcusIndexedSessionRepository`.
+> The index B+tree can expire before the never-expiring session, and then `findByPrincipalName` misses the session.
+> The index B+tree can also remain in Arcus until it is evicted, even after the never-expiring session is removed.
 ```bash
 > bop get spring_session_index_org.springframework.session.FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME:user1 0x00..0xFFFFFF
-VALUE 0 2
+VALUE 1 2
 # <bkey> <eflag> <bytes> <data>
-0x455ABE... 0x0000000068F08721 36 5fd36e3e-9940-4199-90f7-fa31054f319d
-0x5AB18E... 0x0000000068F0873E 36 ed444f81-f1cb-4f2a-a2c3-e1ea1337a234
+0x455ABE... 0x0000000068F08721 43 <JDK serialized "5fd36e3e-9940-4199-90f7-fa31054f319d">
+0x5AB18E... 0x0000000068F0873E 43 <JDK serialized "ed444f81-f1cb-4f2a-a2c3-e1ea1337a234">
 END
 ```
-
-## @SpringSessionArcusClientPool
-
-This is a Qualifier that specifies which ArcusClientPool bean to use in Spring Session
-when multiple `ArcusClientPool` beans registered.
-
-# Spring Security Integration
-- To integrate with Spring Security Basic Implementation, `SecurityJackson2Modules` must be registered in `ObjectMapper`.
-  If you use custom security filters, this not be required.
-    ```java
-    @Configuration
-    public class SessionConfig {
-        @Bean
-        ObjectMapper objectMapper() {
-            ObjectMapper objectMapper = new ObjectMapper();
-            objectMapper.registerModules(SecurityJackson2Modules.getModules(this.getClass().getClassLoader()));
-            return objectMapper;
-        }
-    }
-    ```
-
