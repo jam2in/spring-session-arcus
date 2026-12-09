@@ -2,6 +2,7 @@ package com.jam2in.session.data.arcus.config.annotation.auto;
 
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository;
 import com.jam2in.session.data.arcus.ArcusSessionRepository;
+import com.jam2in.session.data.arcus.config.auto.ArcusClientPoolAutoConfiguration;
 import com.jam2in.session.data.arcus.config.auto.ArcusSessionAutoConfiguration;
 import net.spy.memcached.ArcusClient;
 import net.spy.memcached.ArcusClientPool;
@@ -50,7 +51,8 @@ class ArcusSessionAutoConfigurationTests {
 			.withStartupTimeout(Duration.ofMinutes(5));
 
 	protected final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
-			.withConfiguration(AutoConfigurations.of(SessionAutoConfiguration.class, ArcusSessionAutoConfiguration.class));
+			.withConfiguration(AutoConfigurations.of(SessionAutoConfiguration.class, ArcusSessionAutoConfiguration.class,
+					ArcusClientPoolAutoConfiguration.class));
 
 	@Test
 	void defaultConfig() {
@@ -130,6 +132,30 @@ class ArcusSessionAutoConfigurationTests {
 				});
 	}
 
+	@Test
+	void arcusClientPoolIsCreatedFromProperties() {
+		this.contextRunner
+				.withPropertyValues("spring.session.arcus.address=127.0.0.1:2181",
+						"spring.session.arcus.service-code=test", "spring.session.arcus.pool-size=2")
+				.run((context) -> {
+					validateSessionRepository(context, ArcusSessionRepository.class);
+					assertThat(context).hasSingleBean(ArcusClientPool.class);
+					assertThat(context.getBean(ArcusClientPool.class).getCollectionTranscoder()
+							.isForceSerializeForCollection()).isTrue();
+				});
+	}
+
+	@Test
+	void userDefinedArcusClientPoolTakesPrecedenceOverProperties() {
+		this.contextRunner
+				.withPropertyValues("spring.session.arcus.service-code=test")
+				.withUserConfiguration(ArcusConfiguration.class)
+				.run((context) -> {
+					validateSessionRepository(context, ArcusSessionRepository.class);
+					assertThat(context.getBeansOfType(ArcusClientPool.class)).containsOnlyKeys("userArcusClientPool");
+				});
+	}
+
 	private ContextConsumer<AssertableWebApplicationContext> validateSpringSessionUsesDefaultArcus(String prefix,
 																								   FlushMode flushMode, SaveMode saveMode) {
 		return (context) -> {
@@ -180,7 +206,7 @@ class ArcusSessionAutoConfigurationTests {
 	static class ArcusConfiguration {
 
 		@Bean
-		ArcusClientPool arcusClientPool() {
+		ArcusClientPool userArcusClientPool() {
 			ConnectionFactoryBuilder cfb = new ConnectionFactoryBuilder();
 			cfb.setCollectionTranscoder(SerializingTranscoder.forCollection().forceJDKSerializationForCollection().build());
 			return ArcusClient.createArcusClientPool("test", cfb, 4);

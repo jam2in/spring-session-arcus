@@ -29,6 +29,21 @@ public class ArcusSessionProperties {
 	 */
 	private RepositoryType repositoryType = RepositoryType.DEFAULT;
 
+	/**
+	 * ZooKeeper address of the Arcus cluster. Used only when the ArcusClientPool is created from properties.
+	 */
+	private String address = "127.0.0.1:2181";
+
+	/**
+	 * Arcus service code. If set, an ArcusClientPool is created unless an ArcusClientPool bean is registered.
+	 */
+	private String serviceCode;
+
+	/**
+	 * Number of clients in the ArcusClientPool. Used only when the ArcusClientPool is created from properties.
+	 */
+	private int poolSize = 4;
+
 	public String getPrefix() {
 		return this.prefix;
 	}
@@ -59,6 +74,30 @@ public class ArcusSessionProperties {
 
 	public void setRepositoryType(RepositoryType repositoryType) {
 		this.repositoryType = repositoryType;
+	}
+
+	public String getAddress() {
+		return this.address;
+	}
+
+	public void setAddress(String address) {
+		this.address = address;
+	}
+
+	public String getServiceCode() {
+		return this.serviceCode;
+	}
+
+	public void setServiceCode(String serviceCode) {
+		this.serviceCode = serviceCode;
+	}
+
+	public int getPoolSize() {
+		return this.poolSize;
+	}
+
+	public void setPoolSize(int poolSize) {
+		this.poolSize = poolSize;
 	}
 
 	/**
