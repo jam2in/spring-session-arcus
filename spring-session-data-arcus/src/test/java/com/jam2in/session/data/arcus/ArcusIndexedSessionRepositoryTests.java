@@ -28,6 +28,7 @@ import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
@@ -555,6 +556,86 @@ class ArcusIndexedSessionRepositoryTests {
 		ArgumentCaptor<Attributes> indexAttributes = ArgumentCaptor.forClass(Attributes.class);
 		verify(this.arcusClientPool).asyncSetAttr(eq(principalKey), indexAttributes.capture());
 		assertThat(indexAttributes.getValue().getExpireTime()).isZero();
+	}
+
+	@Test
+	void saveWithChangedMaxInactiveIntervalRefreshesPrincipalIndex() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenStoredSession();
+		given(this.arcusClientPool.asyncMopPipedUpdateBulk(anyString(), anyMap()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0));
+		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		givenPrincipalIndexUpsert(principalKey);
+
+		MapSession stored = new MapSession("session-id");
+		stored.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "john");
+		ArcusSession session = this.arcusRepository.new ArcusSession(stored, false);
+		session.setMaxInactiveInterval(Duration.ofHours(1));
+		this.arcusRepository.save(session);
+
+		verify(this.arcusClientPool).asyncBopUpsert(eq(principalKey), any(byte[].class), any(byte[].class),
+				eq("session-id"), any(CollectionAttributes.class));
+	}
+
+	@Test
+	void saveWithPrincipalFromCustomIndexResolverAddsSessionToPrincipalIndex() {
+		this.arcusRepository.setIndexResolver(session -> {
+			String principal = session.getAttribute("customPrincipal");
+			return principal == null ? Collections.emptyMap()
+					: Collections.singletonMap(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, principal);
+		});
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		givenStoredSession();
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(anyString(), anyMap(), any(CollectionAttributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0));
+		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		givenPrincipalIndexUpsert(principalKey);
+
+		ArcusSession session = this.arcusRepository.new ArcusSession(new MapSession("session-id"), false);
+		session.setAttribute("customPrincipal", "john");
+		this.arcusRepository.save(session);
+
+		verify(this.arcusClientPool).asyncBopUpsert(eq(principalKey), any(byte[].class), any(byte[].class),
+				eq("session-id"), any(CollectionAttributes.class));
+	}
+
+	@Test
+	void saveWithoutPrincipalOrIntervalChangeDoesNotUpdatePrincipalIndex() {
+		givenStoredSession();
+		given(this.arcusClientPool.asyncMopPipedInsertBulk(anyString(), anyMap(), any(CollectionAttributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(new HashMap<>()), 0));
+		given(this.arcusClientPool.asyncSetAttr(anyString(), any()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		MapSession stored = new MapSession("session-id");
+		stored.setAttribute(FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME, "john");
+		ArcusSession session = this.arcusRepository.new ArcusSession(stored, false);
+		session.setAttribute("other", "value");
+		this.arcusRepository.save(session);
+
+		verify(this.arcusClientPool, never()).asyncBopUpsert(anyString(), any(byte[].class), any(byte[].class),
+				any(), any(CollectionAttributes.class));
+		verify(this.arcusClientPool, never()).asyncBopDelete(anyString(), any(byte[].class), any(), eq(true));
+	}
+
+	private void givenStoredSession() {
+		Instant now = Instant.now();
+		given(this.arcusClientPool.asyncMopGet(getKey("session-id"), false, false))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY,
+						MapSession.DEFAULT_MAX_INACTIVE_INTERVAL_SECONDS)), 0));
+	}
+
+	private void givenPrincipalIndexUpsert(String principalKey) {
+		given(this.arcusClientPool.asyncGetAttr(principalKey))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(null), 0));
+		given(this.arcusClientPool.asyncBopUpsert(eq(principalKey), any(byte[].class), any(byte[].class), any(),
+				any(CollectionAttributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
 	}
 
 	@Test
