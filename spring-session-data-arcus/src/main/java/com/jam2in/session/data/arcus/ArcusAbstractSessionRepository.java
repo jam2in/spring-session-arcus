@@ -175,7 +175,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 		OperationFuture<Boolean> future = this.arcusClientPool.delete(key);
 		Boolean succeed = getFromFuture(future);
 		if (succeed == null) {
-			throw new ArcusSystemException("Failed to delete session: " + sessionId);
+			throw new ArcusSystemException("Failed to delete session");
 		}
 	}
 
@@ -386,7 +386,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 				Map<String, Object> originalSession = getSession(originalSessionIdKey);
 				if (CollectionUtils.isEmpty(originalSession)) {
 					cleanMissingSessionIndex(originalSessionId);
-					throw new ArcusSystemException("no session data from session id: " + this.originalSessionId);
+					throw new ArcusSystemException("No session data for the original session id");
 				}
 
 				CollectionAttributes collectionAttributes = getCollectionAttributes();
@@ -417,8 +417,7 @@ public abstract class ArcusAbstractSessionRepository<S extends ArcusAbstractSess
 
 			Map<Integer, CollectionOperationStatus> map = getFromFuture(insertFuture);
 			if (!map.isEmpty()) {
-				throw new ArcusSystemException("Failed to change session id from " + this.originalSessionId
-						+ " to " + getId() + ": " + map.values());
+				throw new ArcusSystemException("Failed to change session id: " + map.values());
 			}
 		}
 

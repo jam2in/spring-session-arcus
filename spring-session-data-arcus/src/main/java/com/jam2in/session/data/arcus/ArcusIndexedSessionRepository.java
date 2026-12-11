@@ -253,8 +253,8 @@ public class ArcusIndexedSessionRepository
 						new CollectionAttributes(indexExpireTime, PRINCIPAL_BTREE_SIZE, CollectionOverflowAction.error));
 		Boolean succeed = getFromFuture(upsertFuture);
 		if (Boolean.FALSE.equals(succeed)) {
-			throw new ArcusSystemException("Failed to add or update session id(" + sessionId
-					+ ") into index btree(" + principalArcusKey + "): " + upsertFuture.getOperationStatus());
+			throw new ArcusSystemException("Failed to add or update session id into index btree("
+					+ principalArcusKey + "): " + upsertFuture.getOperationStatus());
 		}
 
 		// update expiration time only if index btree already exists before upsert
