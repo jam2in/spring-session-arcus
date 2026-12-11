@@ -2,6 +2,7 @@ package com.jam2in.session.data.arcus;
 
 import com.jam2in.session.data.arcus.ArcusIndexedSessionRepository.ArcusSession;
 import net.spy.memcached.ArcusClientPool;
+import net.spy.memcached.collection.Attributes;
 import net.spy.memcached.collection.ByteArrayBKey;
 import net.spy.memcached.collection.CollectionAttributes;
 import net.spy.memcached.collection.Element;
@@ -523,6 +524,37 @@ class ArcusIndexedSessionRepositoryTests {
 
 		verify(this.arcusClientPool).asyncBopDelete(eq(principalKey), any(byte[].class), any(byte[].class), any(),
 				eq(0), eq(true));
+	}
+
+	@Test
+	void findByIdWithNeverExpiringSessionMakesExistingIndexNeverExpire() {
+		String principalKey = this.arcusRepository.getPrincipalKey("john");
+		Instant now = Instant.now();
+		given(this.arcusClientPool.asyncMopGet(getKey("session-id"), false, false))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(map(
+						ArcusSessionMapper.CREATION_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.LAST_ACCESSED_TIME_KEY, now.toEpochMilli(),
+						ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY, -1,
+						ArcusSessionMapper.ATTRIBUTE_PREFIX + FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME,
+						"john")), 0));
+		CollectionAttributes existingIndexAttributes = new CollectionAttributes();
+		existingIndexAttributes.setExpireTime(600);
+		given(this.arcusClientPool.asyncGetAttr(principalKey))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(existingIndexAttributes), 0));
+		given(this.arcusClientPool.asyncBopUpsert(eq(principalKey), any(byte[].class), any(byte[].class), any(),
+				any(CollectionAttributes.class)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		given(this.arcusClientPool.asyncSetAttr(eq(principalKey), any()))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+		given(this.arcusClientPool.asyncBopDelete(anyString(), any(byte[].class), any(byte[].class), any(), eq(0),
+				eq(true)))
+				.willReturn(new CollectionFuture<>(new CountDownLatch(0), new AtomicReference<>(true), 0));
+
+		assertThat(this.arcusRepository.findById("session-id")).isNotNull();
+
+		ArgumentCaptor<Attributes> indexAttributes = ArgumentCaptor.forClass(Attributes.class);
+		verify(this.arcusClientPool).asyncSetAttr(eq(principalKey), indexAttributes.capture());
+		assertThat(indexAttributes.getValue().getExpireTime()).isZero();
 	}
 
 	@Test

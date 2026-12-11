@@ -77,6 +77,23 @@ spring:
 > Spring Session Arcus does not create a session repository if another `SessionRepository` bean is registered,
 > e.g. by another Spring Session implementation such as `spring-session-data-redis`.
 
+### Session Timeout (maxInactiveInterval)
+
+Spring Session Arcus follows Spring Session for the maximum inactivity interval of a session,
+whether you set it by `spring.session.timeout`, the annotation or `HttpSession#setMaxInactiveInterval(int)`.
+
+| maxInactiveInterval | Behavior |
+|---|---|
+| Positive (e.g. `60`) | The session expires the given seconds after its last access. |
+| `0` | The session expires immediately. It is removed from Arcus right after it is saved, so the next request cannot find it. |
+| Negative (e.g. `-1`) | The session never expires. Its Arcus expiration time is set to 0. |
+
+> [!CAUTION]
+> In the Servlet API, `HttpSession#setMaxInactiveInterval(0)` means the session never times out,
+> but in Spring Session it means the session expires immediately.
+> Use a negative value such as `-1` for a never-expiring session.
+> See the warning in [Index](#index) before you use never-expiring sessions with `ArcusIndexedSessionRepository`.
+
 ### ArcusClientPool and Collection Transcoder
 
 Spring Session Arcus creates the `ArcusClientPool` with a `SerializingTranscoder`
@@ -235,13 +252,14 @@ Each element stores the session ID serialized in the same way as session data.
 When sessions are found by principal name, elements whose eflag (expiration time) has passed
 and elements whose session no longer exists are removed from the index.
 The index B+tree has an expiration time set to the latest session expiration plus 300 seconds (5 minutes) as a safety margin.
+If a never-expiring session (negative maxInactiveInterval) is indexed, the expiration time of the index B+tree is set to 0,
+so the index B+tree does not expire before the session.
 The index B+tree can have up to 4000 elements, so up to 4000 sessions can be indexed by a principal name.
 Saving one more session of the same principal fails with `ArcusSystemException`.
 
 > [!WARNING]
-> Do not use never-expiring sessions (negative maxInactiveInterval) with `ArcusIndexedSessionRepository`.
-> The index B+tree can expire before the never-expiring session, and then `findByPrincipalName` misses the session.
-> The index B+tree can also remain in Arcus until it is evicted, even after the never-expiring session is removed.
+> Once a never-expiring session is indexed, the expiration time of the index B+tree stays 0.
+> The index B+tree remains in Arcus until it is evicted, even after the never-expiring session is removed.
 ```bash
 > bop get spring_session_index_org.springframework.session.FindByIndexNameSessionRepository.PRINCIPAL_NAME_INDEX_NAME:user1 0x00..0xFFFFFF
 VALUE 1 2

@@ -157,6 +157,25 @@ public class ArcusIndexedSessionRepositoryITests extends AbstractArcusITests {
 	}
 
 	@Test
+	void neverExpiringSessionMakesExistingPrincipalIndexNeverExpire() throws ExecutionException, InterruptedException {
+		String principalName = "neverExpiringSessionMakesExistingPrincipalIndexNeverExpire" + UUID.randomUUID();
+		ArcusSession session1 = this.repository.createSession();
+		session1.setMaxInactiveInterval(Duration.ofSeconds(60));
+		session1.setAttribute(INDEX_NAME, principalName);
+		this.repository.save(session1);
+
+		ArcusSession session2 = this.repository.createSession();
+		session2.setMaxInactiveInterval(Duration.ofSeconds(-1));
+		session2.setAttribute(INDEX_NAME, principalName);
+		this.repository.save(session2);
+
+		CollectionAttributes attrForIndex =
+				this.arcusClientPool.asyncGetAttr(this.repository.getPrincipalKey(principalName)).get();
+
+		assertEquals(0, attrForIndex.getExpireTime());
+	}
+
+	@Test
 	void setMaxInactiveIntervalZero() {
 		ArcusSession toSave = this.repository.createSession();
 		toSave.setMaxInactiveInterval(Duration.ofSeconds(0));
