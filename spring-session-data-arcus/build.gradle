@@ -4,8 +4,6 @@ plugins {
 
 description = "Spring Session Arcus implementation"
 
-group = 'com.jam2in'
-
 repositories {
     mavenCentral()
 }
