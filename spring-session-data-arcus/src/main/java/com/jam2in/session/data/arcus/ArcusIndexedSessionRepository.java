@@ -34,6 +34,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -42,8 +43,6 @@ public class ArcusIndexedSessionRepository
 		implements FindByIndexNameSessionRepository<ArcusIndexedSessionRepository.ArcusSession> {
 
 	private static final Log logger = LogFactory.getLog(ArcusIndexedSessionRepository.class);
-
-	private static final String SPRING_SECURITY_CONTEXT = "SPRING_SECURITY_CONTEXT";
 
 	private static final Long PRINCIPAL_BTREE_SIZE = 4000L;
 
@@ -343,18 +342,21 @@ public class ArcusIndexedSessionRepository
 
 		@Override
 		protected void saveSessionIdIndex(Map<String, Object> delta) {
-			// Update index when principal changes
-			if (delta.containsKey(getAttributeKey(PRINCIPAL_NAME_INDEX_NAME))
-					|| delta.containsKey(getAttributeKey(SPRING_SECURITY_CONTEXT))) {
-				String principalName = resolvePrincipalName();
-				if (!this.isNew && this.originalPrincipalName != null
-						&& !this.originalPrincipalName.equals(principalName)) {
+			// Resolve the principal name on every save, so that a principal set through
+			// any attribute that the IndexResolver reads is indexed.
+			String principalName = resolvePrincipalName();
+			boolean principalChanged = !Objects.equals(this.originalPrincipalName, principalName);
+			if (principalChanged) {
+				if (!this.isNew && this.originalPrincipalName != null) {
 					removeSessionIdFromIndex(this.originalPrincipalName, getId());
 				}
 				this.originalPrincipalName = principalName;
-				if (principalName != null) {
-					addSessionIdToIndex(principalName, getId(), getMaxInactiveInterval());
-				}
+			}
+			// Update the index also when maxInactiveInterval changes,
+			// so that the index does not expire before the session.
+			if (principalName != null
+					&& (principalChanged || delta.containsKey(ArcusSessionMapper.MAX_INACTIVE_INTERVAL_KEY))) {
+				addSessionIdToIndex(principalName, getId(), getMaxInactiveInterval());
 			}
 		}
 
