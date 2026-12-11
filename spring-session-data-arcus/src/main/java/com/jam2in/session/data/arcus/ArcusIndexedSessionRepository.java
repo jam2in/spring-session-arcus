@@ -260,8 +260,7 @@ public class ArcusIndexedSessionRepository
 
 		// update expiration time only if index btree already exists before upsert
 		// and new expiration time is longer than origin.
-		if (attributes != null && attributes.getExpireTime() != 0
-				&& attributes.getExpireTime() < maxInactiveInterval.plusSeconds(ADDITIONAL_INDEX_EXPTIME).getSeconds()) {
+		if (shouldExtendIndexExpireTime(attributes, maxInactiveInterval)) {
 			CollectionFuture<Boolean> setAttrFuture = ArcusIndexedSessionRepository.this.arcusClientPool
 					.asyncSetAttr(principalArcusKey, new Attributes(indexExpireTime));
 			succeed = getFromFuture(setAttrFuture);
@@ -270,6 +269,20 @@ public class ArcusIndexedSessionRepository
 						+ ") for index btree(" + principalArcusKey + "): " + setAttrFuture.getOperationStatus());
 			}
 		}
+	}
+
+	/**
+	 * Whether the expiration time of an existing index btree should be extended.
+	 * A never-expiring session (negative maxInactiveInterval) always makes the index never expire.
+	 */
+	private static boolean shouldExtendIndexExpireTime(CollectionAttributes attributes, Duration maxInactiveInterval) {
+		if (attributes == null || attributes.getExpireTime() == 0) {
+			return false;
+		}
+		if (maxInactiveInterval.isNegative()) {
+			return true;
+		}
+		return attributes.getExpireTime() < maxInactiveInterval.plusSeconds(ADDITIONAL_INDEX_EXPTIME).getSeconds();
 	}
 
 	private void removeSessionIdFromIndex(String principalName, String sessionId) {
