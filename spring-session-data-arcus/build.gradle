@@ -1,5 +1,7 @@
 plugins {
     id 'java-library'
+    id 'maven-publish'
+    id 'signing'
 }
 
 description = "Spring Session Arcus implementation"
@@ -42,6 +44,15 @@ jar {
     archiveClassifier = ''
 }
 
+java {
+    withSourcesJar()
+    withJavadocJar()
+}
+
+javadoc {
+    options.addStringOption('Xdoclint:all,-missing', '-quiet')
+}
+
 configurations {
     integrationTestCompile {
         extendsFrom testImplementation
@@ -75,3 +86,48 @@ tasks.register("integrationTest", Test) {
 }
 
 tasks.check.dependsOn integrationTest
+
+publishing {
+    publications {
+        mavenJava(MavenPublication) {
+            artifactId = 'spring-session-data-arcus'
+            from components.java
+            pom {
+                name = 'Spring Session Arcus'
+                description = 'Spring Session implementation backed by Arcus'
+                url = 'https://github.com/jam2in/spring-session-arcus'
+                licenses {
+                    license {
+                        name = 'The Apache License, Version 2.0'
+                        url = 'https://www.apache.org/licenses/LICENSE-2.0'
+                        distribution = 'repo'
+                    }
+                }
+                developers {
+                    developer {
+                        id = 'jam2in'
+                        name = 'JaM2in'
+                        email = 'maven@jam2in.com'
+                        organization = 'JaM2in'
+                        organizationUrl = 'https://www.jam2in.com'
+                    }
+                }
+                scm {
+                    url = 'https://github.com/jam2in/spring-session-arcus'
+                    connection = 'scm:git:https://github.com/jam2in/spring-session-arcus.git'
+                    developerConnection = 'scm:git:https://github.com/jam2in/spring-session-arcus.git'
+                }
+            }
+        }
+    }
+}
+
+// Sign with the local gpg command only when deploying to Maven Central.
+signing {
+    useGpgCmd()
+    sign publishing.publications.mavenJava
+}
+
+tasks.withType(Sign).configureEach {
+    onlyIf { gradle.taskGraph.allTasks.any { it.name.endsWith('ToSonatypeRepository') } }
+}
