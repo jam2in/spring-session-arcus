@@ -9,8 +9,8 @@ repositories {
 }
 
 subprojects {
-    group = 'com.jam2in'
-    version = '1.0.0'
+    group = 'com.jam2in.arcus'
+    version = '0.1.0'
     sourceCompatibility = '17'
 
     apply plugin: 'java'

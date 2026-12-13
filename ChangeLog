@@ -1,0 +1,10 @@
+# 2026-12-14 [version 0.1.0]
+## 🐣 New Features
+- Support HttpSession with Arcus
+  - `ArcusSessionRepository` stores each session as a map item with its expiration time
+  - `ArcusIndexedSessionRepository` also indexes session ids by principal name in a B+tree item
+- Support `@EnableArcusHttpSession` and `@EnableArcusIndexedHttpSession` annotations
+- Support Spring Boot auto-configuration with `spring.session.arcus` properties
+  - Create `ArcusClientPool` from `address`, `service-code` and `pool-size`
+- Support `FlushMode`, `SaveMode` and `SessionRepositoryCustomizer`
+- Support never-expiring sessions with negative maxInactiveInterval
